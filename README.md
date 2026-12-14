@@ -14,9 +14,9 @@
 
 Prompt caching makes long sessions feel free. They are not:
 
-- **Every step re-reads the whole context.** A cache hit costs 5% of the input price on Opus and Sonnet ([pricing](https://platform.claude.com/docs/en/about-claude/pricing)). That is small per token and large per 300k tokens.
+- **Every step re-reads the whole context.** A cache hit costs 5% of the input price on Opus 5.5 and Sonnet 5.5 (2.5% on Fable 5.2 and 5.1, 10% on other models) ([pricing](https://platform.claude.com/docs/en/about-claude/pricing)). That is small per token and large per 300k tokens.
 - **The cache is never hit 100%.** In one real session (Opus 5.5) we measured **1.2%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
-- **The cache expires.** After the TTL (5 minutes by default, or 1 hour), your next prompt re-writes *everything* at 1.25× or 2× ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
+- **The cache expires.** After the TTL, your next prompt re-writes *everything* at 2× or 1.25× the input price ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). In Claude Code the main conversation gets a 1-hour TTL on a subscription within plan usage, and 5 minutes with an API key, usage credits or a cloud provider ([Claude Code docs](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)).
 
 **What it would have saved.** Replayed over 1,033 of the author's real Claude Code sessions on v0.2.4 (default settings, list prices, offline, no model calls), following every hint would have saved **$151.64**: **27.8%** of the spend after the first hint. It would have cost more in 21 of the 81 hinted sessions ($6.03 in total), mostly because the work ended before the fresh session paid off its first write. Models without plugin prices are not counted. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#hero-image-2026-12-14)).
 
@@ -37,11 +37,11 @@ Or in two steps on any version:
 /plugin install cache-cliff@cache-cliff
 ```
 
-That's it. No dependencies, no API keys, no network.
+That's it. No packages to install, no API keys, no network. The hooks run `python3` (3.9 or later), which must be on your PATH.
 
 ## What you see
 
-When staying is more expensive than moving, you get one line, once:
+When a fresh session would be at least 20% cheaper over the next 10 steps, you get one line. It comes again only after the context grows by another 50,000 tokens (`remind_every_tokens`):
 
 ```text
 🧗 cache-cliff: The cache expired (137 min idle, TTL 60 min), so this turn re-writes it. Each step re-reads
@@ -56,11 +56,11 @@ This is the hint the current code prints for a real session (Opus 5.5, 2026-10-1
 
 Every number in the hint is measured from your session, taken from Anthropic's published prices, or one of your settings. Nothing is rounded or guessed.
 
-The hint also shows how much of the model's context window the session uses and whether the cache is still warm (minutes left of its TTL). After an idle break it tells you the cache has expired, because that turn re-writes the whole context anyway. Window sizes come from Anthropic's [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) (setting `context_windows`).
+The hint also shows how much of the compaction point the session uses and whether the cache is still warm (minutes left of its TTL). After an idle break it tells you the cache has expired, because that turn re-writes the whole context anyway. Window sizes come from Anthropic's [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) (setting `context_windows`).
 
 **After every reply** you get one line (setting `stats_line`, on by default; illustrative numbers):
 
-> Shown in the Claude Code CLI. In claude.ai project threads there is no transcript: the line is an estimate marked `ESTIMATE (no transcript)` (setting `estimate_without_transcript`). Before this fix it was not shown there at all; whether Projects renders it is not verified yet ([evidence](docs/evidence.md#stats-line)).
+> In the Claude Code CLI it is the Stop hook's `systemMessage`. In claude.ai project threads there is no transcript, so the line is an estimate marked `ESTIMATE (no transcript)` (setting `estimate_without_transcript`). Projects does not show the Stop hook's message (measured 2026-12-14), so there Claude adds the same line to the end of its reply (`stats_in_reply`), and Projects shows it (seen live 2026-12-14) ([evidence](docs/evidence.md#stats-line)).
 
 ```text
 🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $0.21 · next 10: $0.76 here / $1.37 fresh
@@ -69,7 +69,7 @@ The hint also shows how much of the model's context window the session uses and 
 **Only you see this line. Claude does not, and it costs no tokens.** It is the Stop hook's `systemMessage`, documented as "Warning message shown to the user" ([hooks reference](https://code.claude.com/docs/en/hooks#json-output)); it is not added to Claude's context. A plugin cannot edit Claude's reply itself, so the line comes right after it.
 
 - **Costs** come from each model call's own usage in the transcript at Anthropic list prices: this turn, the whole session, and every subagent the session ran (by type, from `<session>/subagents/`). Calls of a model without a list price are counted and named, not guessed.
-- **Context** is shown against the point where Claude Code compacts and against the model's window. Since Claude Code 2.1.334 the default is "auto-compact's per-model auto setting to near 400K on most current 1M models" ([changelog](https://code.claude.com/docs/en/changelog)); "On `auto` at 400K, compaction runs at about 367K tokens" ([model config](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)). cache-cliff reads what you configured, in this order: its own `compact_window`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_DISABLE_1M_CONTEXT` (200K), `DISABLE_AUTO_COMPACT` / `autoCompactEnabled: false` (window only), then `modelSettings.<model>.autoCompactWindow` and `autoCompactWindow` in `.claude/settings.local.json`, `.claude/settings.json` and `~/.claude/settings.json` (where `/autocompact` saves). A size saved only to your claude.ai account (cloud sessions) is not visible to the plugin: set `compact_window` there. The docs also say sessions on `auto` may run past 400K "in some cases"; the plugin cannot see that.
+- **Context** is shown against the point where Claude Code compacts and against the model's window. Since Claude Code 2.1.334 the default is "auto-compact's per-model auto setting to near 400K on most current 1M models" ([changelog](https://code.claude.com/docs/en/changelog)); "On `auto` at 400K, compaction runs at about 367K tokens" ([model config](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)). cache-cliff reads what you configured, in this order: its own `compact_window`; auto-compact off (`DISABLE_AUTO_COMPACT`, `DISABLE_COMPACT` or `autoCompactEnabled: false`: then the window is shown); `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; `modelSettings.<model>.autoCompactWindow` and `autoCompactWindow` in `.claude/settings.local.json`, `.claude/settings.json` and `~/.claude/settings.json` (where `/autocompact` saves); then `auto`. With `CLAUDE_CODE_DISABLE_1M_CONTEXT` the window is 200K, and every value is capped there. Then it applies `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. It does not see the `--autocompact` flag, managed settings, or a size saved only to your claude.ai account (cloud sessions): set `compact_window` there. The docs also say sessions on `auto` may run past 400K "in some cases"; the plugin cannot see that.
 
 **Status line.** The same numbers can stay on screen all the time. Claude Code plugins cannot set the status line themselves, so add it to `~/.claude/settings.json`:
 
@@ -77,7 +77,7 @@ The hint also shows how much of the model's context window the session uses and 
 "statusLine": { "type": "command", "command": "python3 ~/.claude/plugins/marketplaces/cache-cliff/scripts/cache_cliff.py statusline" }
 ```
 
-It shows (illustrative numbers): `🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $1.19 here, $0.40 fresh`. The window size comes from Claude Code's own status line data.
+It shows (illustrative numbers): `🧗 355,000 / 400,000 until compaction (89%) · window 1,000,000 · cache warm, 58 of 60 min left · next 10: $1.19 here, $0.40 fresh`. The window size comes from Claude Code's own status line data.
 
 **Want a hard stop instead of a reminder?** Set `on_hint` to `block`. The message that triggers the hint is not sent; Claude Code shows the hint and your original message, and Claude sees neither. Send the same message again to continue in this session, or start fresh. Each hint blocks at most once. With `block_on: cache_expired` it blocks only when the cache expired after an idle break. This uses the documented `UserPromptSubmit` block ([hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)). Claude Code runs this hook for some messages you did not type too: scheduled tasks, `/loop`, background subagents reporting back and messages from other sessions. A block stops such a message once as well, so keep `remind` if you rely on them.
 
@@ -87,13 +87,13 @@ It shows (illustrative numbers): `🧗 355,000 / 1,000,000 (36%) · cache warm, 
 |---|---|---|
 | Claude Code (terminal, IDE) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
 | Claude Desktop (Code) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
-| Claude Projects threads (no transcript) | no transcript to measure, so the hint is an **ESTIMATE** from counted characters with a measured calibration (error median 7.5%, p90 21% on held-out sessions; [evidence](docs/evidence.md#estimate-without-a-transcript)). Turn it off with `estimate_without_transcript: false`. The output diet works everywhere | handoff, then continue in a **new thread** — there is no `/compact` there |
+| Claude Projects threads (no transcript) | no transcript to measure, so the hint is an **ESTIMATE** from counted characters with a measured calibration (error median 7.5%, p90 21% on held-out Claude Code sessions; the one Projects thread checked was at least 23% low; [evidence](docs/evidence.md#estimate-without-a-transcript)). Turn it off with `estimate_without_transcript: false`. The output diet works everywhere | handoff, then continue in a **new thread** — there is no `/compact` there |
 
 The surface is detected automatically (`surface: auto`); after an automatic compaction the count restarts. In Projects the hint goes to Claude by default (`show_to: auto`), and Claude passes it on to you in its reply. Hooks run only where Claude Code runs; plain claude.ai chats without Claude Code do not run plugins.
 
 ### Claude Projects: do I need project instructions?
 
-No. The plugin's hooks hand Claude its rules with every message (the hint, the stats line, the output diet), so nothing has to go into the project instructions, and the plugin cannot edit them anyway. By default (`project_handoff: self`) a thread that has grown too big moves the work to a new thread by itself: it writes the handoff with `/cache-cliff:handoff`, asks the project's coordinator for a thread "<title>, part N" with it, tells you in one line and closes itself.
+No. The plugin's hooks hand Claude its rules with every message (the hint, the stats line, the output diet), so nothing has to go into the project instructions, and the plugin cannot edit them anyway. By default (`project_handoff: self`) a thread that has grown too big moves the work to a new thread by itself: it writes the handoff with `/cache-cliff:handoff`, asks the [Project coordinator](https://code.claude.com/docs/en/claude-projects) for a thread "<title>, part N" with it, tells you in one line and closes itself.
 
 Optional: if your project has its own rules about closing threads or asking before acting, add a line so they do not conflict, for example:
 
@@ -110,7 +110,7 @@ Most of a long session is tool output that is re-read on every step. With `outpu
 - adds one rule at session start: answers or output longer than `long_output_chars` (default 3,000) go to a file, and the chat gets a short summary and the path; long command output is read with `search_tool` (default: the Grep tool, which runs on ripgrep, or `rg`);
 - after a single tool result longer than `big_tool_output_chars` (default 10,000) gives Claude a one-line nudge, at most once per `diet_remind_chars` (100,000) of tool output.
 
-Note: Claude's own words cost about the same in a file as in the chat; the saving comes from shorter replies and from big tool output that never enters the context. Hooks cannot shorten the output of built-in tools.
+Note: Claude's own words cost about the same in a file as in the chat; the saving comes from shorter replies and from big tool output that never enters the context. cache-cliff shortens only Bash output (see below); other tools' output reaches Claude as is.
 
 ## Keep long results out of the context
 
@@ -119,13 +119,13 @@ Note: Claude's own words cost about the same in a file as in the chat; the savin
 
 ## Where to configure
 
-Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except blocking (`on_hint: remind`).
+Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except blocking (`on_hint: remind`) and Bash inside clean-worker (`worker_bash: false`).
 
 Every setting has the same name everywhere. Precedence: `CACHE_CLIFF_*` environment variables, then plugin options, then `<project>/.claude/cache-cliff.json`, then `~/.claude/cache-cliff.json`.
 
 | Where you run Claude | How to change settings | Status |
 |---|---|---|
-| Claude Code in a terminal or IDE | `/plugin configure cache-cliff@cache-cliff`, or a `cache-cliff.json` file, or `CACHE_CLIFF_*` variables | checked |
+| Claude Code in a terminal or IDE | `/plugin`, open **Installed**, select cache-cliff and choose **Configure options**; or a `cache-cliff.json` file, or `CACHE_CLIFF_*` variables | checked |
 | Claude Desktop, Code tab | Same files as the terminal: the Code tab reads `~/.claude`. Plugin options from Desktop's own plugin page: not checked | files checked |
 | Cloud sessions and Claude project threads | Plugins come from your claude.ai account ("enable them for your claude.ai account at claude.ai/customize/plugins, and the cloud threads that Claude starts load them", [projects docs](https://code.claude.com/docs/en/claude-projects#get-skills-plugins-connectors-and-tools-into-threads)). A repository's `.claude/settings.json` `env` is "Not applied" there: set `CACHE_CLIFF_*` variables in the cloud environment, or commit `.claude/cache-cliff.json` to the repository | not checked |
 | A project thread run on your computer (Remote Control) | Uses your machine's setup, like the terminal | checked |
@@ -151,19 +151,19 @@ step  = (1 − miss) · r + miss · w
 first = w if idle > ttl, else step
 stay  = C · (first + (N − 1) · step)
 fresh = (S + H) · (w + (N − 1) · step)
-hint when stay > fresh
+hint when fresh < stay · (1 − min_saving_pct / 100)   (min_saving_pct = 20 by default)
 ```
 
-Break-even context with `N = 10`, `H = 4,000` and a measured miss of 2.1% on Opus 5.5 (computed by `costs()`; the 1-hour column uses 1h cache writes):
+Break-even context with `N = 10`, `H = 4,000` and a measured miss of 2.1% on Opus 5.5 (computed by `costs()`; the 1-hour column uses 1h cache writes). The first number is where a fresh session becomes cheaper at all. The second is where the hint fires with the default `min_saving_pct` of 20:
 
 | Fresh session size | Warm cache, 1h TTL | Warm cache, 5 min TTL | After the cache expired |
 |---|---|---|---|
-| 30,000 tokens | 105,367 | 87,116 | 34,001 |
-| 80,000 tokens | 260,317 | 215,228 | 84,001 |
+| 30,000 tokens | 105,367 / 131,708 | 87,116 / 108,895 | 34,001 / 42,501 |
+| 80,000 tokens | 260,317 / 325,397 | 215,228 / 269,035 | 84,001 / 105,001 |
 
 ## Formulas and their settings
 
-Every number is a setting, and every default has one of three sources: **Anthropic docs** (linked), **measured** from your own session's transcript, or **your choice** (what you consider worth acting on).
+Almost every number and text is a setting, and every default has one of three sources: **Anthropic docs** (linked), **measured** from your own session's transcript, or **your choice** (what you consider worth acting on).
 
 | What | Formula | Settings | Source |
 |---|---|---|---|
@@ -181,9 +181,9 @@ Every number is a setting, and every default has one of three sources: **Anthrop
 | Hint again | after `remind_every_tokens` growth; restart if `C < reset_ratio · last hint` | `remind_every_tokens`, `reset_ratio`, `min_context_tokens` | your choice |
 | Output-diet nudge | one tool result has more than `big_tool_output_chars` text characters, then every `diet_remind_chars`; images never nudge | `big_tool_output_chars`, `diet_remind_chars` | your choice |
 
-Checked against Anthropic's own numbers in `tests/test_cache_cliff.py`: the docs' image table (200×200 → 64, 1920×1080 → 2,691, 3840×2160 → 2,576×1,449 and 4,784 tokens) and the A4 resize example (1075×1520 → 924×1307). One note: the docs' standard-tier table shows 1269×952 for a 2000×1500 image, while their reference code returns 1270×952; the token cost is 1,564 either way, and the plugin follows the code.
+Checked against Anthropic's own numbers in `tests/test_cache_cliff.py`: the docs' image table (200×200 → 64, 1920×1080 → 2,691, 3840×2160 → 2,576×1,449 and 4,784 tokens) and the A4 resize example at the standard tier (1075×1520 → 924×1307; the default high-resolution tier does not resize it). One note: the docs' standard-tier table shows 1269×952 for a 2000×1500 image, while their reference code returns 1270×952; the token cost is 1,564 either way, and the plugin follows the code.
 
-Measured on 14.12 with Claude Code and Haiku 5.5, one Read per run, no MCP servers and no hooks (`--strict-mcp-config`, `disableAllHooks`): a 1024×1024 PNG added exactly 1,368 tokens more context than a 28×28 PNG, which is the rule's 37 × 37 − 1 × 1. The tool-result wrapper around an image costs 81 tokens. Separately, a 2940×1714 screenshot reached the model as 2520×1469, exactly what the reference resize gives. Measurements taken with MCP servers or hooks on are noisy: Claude Code inserts server and hook messages between calls.
+Measured on 2026-12-14 with Claude Code and Haiku 5.5, one Read per run, no MCP servers and no hooks (`--strict-mcp-config`, `disableAllHooks`): a 1024×1024 PNG added exactly 1,368 tokens more context than a 28×28 PNG, which is the rule's 37 × 37 − 1 × 1. The tool-result wrapper around an image costs 81 tokens. Separately, a 2940×1714 screenshot reached the model as 2520×1469, exactly what the reference resize gives. Measurements taken with MCP servers or hooks on are noisy: Claude Code inserts server and hook messages between calls.
 
 ## Evidence
 
@@ -194,7 +194,7 @@ Measured on 14.12 with Claude Code and Haiku 5.5, one Read per run, no MCP serve
 
 ## Settings
 
-Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cache-cliff.json` or `<project>/.claude/cache-cliff.json` ([example](examples/cache-cliff.json)). `CACHE_CLIFF_<KEY>` environment variables override everything.
+Change the plugin options in `/plugin` (open **Installed**, select cache-cliff, choose **Configure options**), or put a JSON file at `~/.claude/cache-cliff.json` or `<project>/.claude/cache-cliff.json` ([example](examples/cache-cliff.json)). `CACHE_CLIFF_<KEY>` environment variables override everything.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -216,16 +216,16 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `block_on` | `any_hint` | with `on_hint: block`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
-| `estimate_without_transcript` | `true` | where there is no transcript (Projects): estimate `C`, marked ESTIMATE. Measured on held-out sessions: context error median 7.5%, p90 21%; same hint decision 87.3% ([evidence](docs/evidence.md#estimate-without-a-transcript)) |
+| `estimate_without_transcript` | `true` | where there is no transcript (Projects): estimate `C`, marked ESTIMATE. Measured on held-out Claude Code sessions: context error median 7.5%, p90 21%; same hint decision 87.3%; the one Projects thread checked was at least 23% low ([evidence](docs/evidence.md#estimate-without-a-transcript)) |
 | `estimate_start_tokens`, `estimate_calibration`, `estimate_miss_rate` | `78071`, `1.168`, `0.0142` | measured inputs of that estimate; replace with your own |
 | `chars_per_token` | `2.2` | measured on tool output ([evidence](docs/evidence.md#languages)); Hebrew is about 1.38 |
 | `trim_big_output` | `true` | Bash only: save a result above `big_tool_output_chars` to a file, Claude sees its start, end and path |
-| `output_dir` | `` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
+| `output_dir` | `""` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
 | `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |
 | `compact_window` | `0` | where Claude Code compacts; `0` = read from your Claude Code settings and env, default `auto` = 400,000 on 1M models |
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
 | `stats_line` | `true` | after each reply: context vs window, cache expiry time, this turn's and the session's cost, next-steps sums |
-| `stats_style` | `auto` | `full`, or `short` for chat (`Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02`); `auto`: short in Claude Projects |
+| `stats_style` | `auto` | `full`, or `short` for chat (`Est. 92K/384K (24%) · cache till 13:35 · 10 steps $0.01 · new $0.02`); `auto`: short in Claude Projects |
 | `stats_in_reply` | `auto` | `on`: at each prompt Claude also gets the stats line (as of the prompt) and ends its reply with it; since it is read after the reply, with a 1-hour TTL it shows the earliest expiry (`cache ≥ 16:02`), and with a 5-minute TTL it shows `cache 5 min, then cold` and prices the next steps as if the cache expired, for surfaces that do not show hook messages; `off`: never; `auto`: on in Claude Projects threads, where the Stop hook line is not shown (measured 2026-12-14) |
 | `stats_in_reply_text` | see [formats](docs/formats.md#stats-line) | the instruction that carries the line; `{line}` is filled in |
 | `stats_in_reply_update_text` | see [formats](docs/formats.md#stats-line) | the line given again during the reply after an agent call or a cut Bash output, with the new counts |
@@ -246,30 +246,30 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `worker_effort_rule`, `worker_effort_text` | see `scripts/cache_cliff.py` | the line added to the session-start rule when `worker_effort` is not `medium`, and the message for a call with another effort |
 | `worker_bash` | `false` | let `cache-cliff:clean-worker` run Bash. Off: every Bash call inside it is denied (`worker_bash_text`). On: commands that send data out are still denied (`worker_net_text`): curl/wget uploads and non-GET methods, `gh` writes, `git push`, ssh/scp/nc, rsync to a remote host |
 | `worker_bash_text`, `worker_net_text` | see [subagents](docs/subagents.md#6-clean-worker-bash) | the reasons Claude is given when clean-worker Bash is denied; `{why}` names the command part |
-| `worker_rules_file` | empty | a text file whose rules are added to every clean-worker task at SubagentStart; relative = under the project; empty = none. Example: [examples/worker-rules.md](examples/worker-rules.md) |
+| `worker_rules_file` | `""` | a text file whose rules are added to every clean-worker task at SubagentStart; relative = under the project; empty = none. Example: [examples/worker-rules.md](examples/worker-rules.md) |
 | `worker_rules_max_chars` | `4000` | a longer rules file is cut here, with a note |
 | `worker_rules_text`, `worker_rules_cut_text`, `worker_rules_missing_text` | see [subagents](docs/subagents.md#7-clean-worker-rules) | how the rules are added; the note when they are cut; the note when the file cannot be read |
 | `worker_model_text` | see [subagents](docs/subagents.md#5-clean-worker-model) | what Claude is told when its clean-worker model is outside the range; `{used}`, `{asked}`, `{min}`, `{max}`, `{default}` are filled in |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
-| `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` or tiers `{"id": [[100000, [..]], [null, [..]]]}` |
+| `prices` | `{}` | add or override models: `{"id": [input, w5m, w1h, hit]}` or tiers `{"id": [[100000, [..]], [null, [..]]]}` |
 | `price_multiplier` | `1.0` | e.g. `1.1` for US-only inference |
 | `image_patch_px` | `28` | Anthropic's visual-token patch |
 | `image_max_edge` | `2576` | high-resolution tier; `1568` for standard-tier models |
 | `image_max_visual_tokens` | `4784` | high-resolution tier; `1568` for standard-tier models |
-| `log_file` | — | one line per prompt with every input of the formula ([format](docs/formats.md#log-file-line)) |
-| `state_dir` | — | per-session state and saved output; empty = `~/.claude/cache-cliff` |
+| `log_file` | `""` | one line per prompt with every input of the formula ([format](docs/formats.md#log-file-line)) |
+| `state_dir` | `""` | per-session state and saved output; empty = `~/.claude/cache-cliff` |
 | `auto_compact_tokens` | `400000` | where `auto` compacts on current 1M models (Claude Code 2.1.334 changelog) |
 | `disabled_1m_window` | `200000` | the window with `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` |
 | `estimate_error` | `median 7.5%, p90 21%` | measured error shown in an ESTIMATE hint; update it when you recalibrate |
 | `trim_keep_chars` | `0` | characters kept at the start and at the end of each trimmed stream; `0` = `long_output_chars / 2` |
-| `handoff_template` | — | your own handoff template; empty = [templates/handoff.md](templates/handoff.md). Its frontmatter keys and `#` headers are what the check requires |
+| `handoff_template` | `""` | your own handoff template; empty = [templates/handoff.md](templates/handoff.md). Its frontmatter keys and `#` headers are what the check requires |
 | `handoff_file` | `handoff-{date}-{time}-{session8}.md` | name of a new handoff file in `work_dir`; never overwritten: `-2`, `-3` are added |
 | `handoff_latest` | `handoff-latest.md` | copy of the last valid handoff, for `/clear` and paste; empty = no copy |
 | `handoff_required` | `["Goal", "Next step"]` | handoff sections that may not be `none` |
 | `handoff_numbered` | `["Left"]` | sections that must be a numbered list |
 | `handoff_code` | `["Commands"]` | sections that must hold ``` code blocks |
 | `handoff_one_line` | `["Next step"]` | sections of exactly one line |
-| `worker_template` | — | your own clean-worker result template; empty = [templates/worker-result.md](templates/worker-result.md) |
+| `worker_template` | `""` | your own clean-worker result template; empty = [templates/worker-result.md](templates/worker-result.md) |
 | `worker_file` | `result-{date}-{time}-{agent8}.md` | name of a new clean-worker result file in `work_dir`; never overwritten |
 | `worker_required` | `["Task", "Result"]` | result sections that may not be `none` |
 | `worker_reply_max_lines`, `worker_reply_max_chars` | `5`, `600` | clean-worker reply: `File: <path>`, then at most this summary |
@@ -304,11 +304,13 @@ Texts. Each is a template; `{name}` fields are filled in, and a text with an unk
 
 ## FAQ
 
-**Does it cost tokens?** Only the one-line hint when it fires. The math is plain Python.
+**Does it cost tokens?** A little. Claude gets the session-start rule once per session (`claude plugin details cache-cliff` shows the always-on count), the hint when it fires, an occasional one-line nudge, and in Projects the stats line it adds to its reply. The math itself is plain Python.
 
-**I'm on a subscription, not the API.** List prices are still the best public proxy for how fast you burn your usage limits. Treat the dollars as a relative measure.
+**I'm on a subscription, not the API.** cache-cliff uses list prices as a relative measure. Anthropic does not publish how plan usage maps to tokens.
 
 **Why not just `/compact`?** Compaction is often the right move, and the hint offers it. A handoff plus `/clear` gives you a smaller, cleaner start when the task changes direction.
+
+**Can Claude Code compact an idle session by itself?** Yes: "If you leave a long conversation idle while it is on the one-hour TTL, Claude Code can compact it" (v2.1.290+, setting `idleCompaction`, [prompt caching](https://code.claude.com/docs/en/prompt-caching#compacting-the-conversation)). Then the next prompt does not re-read the whole old context, and the cache-expired hint may not fire.
 
 **Do Russian, Hebrew and English cost differently?** Yes: the same text takes a different number of tokens. All money and token figures come from the token counts Anthropic reports for each call, so they are exact in any language. The output-diet thresholds (`long_output_chars`, `big_tool_output_chars`, `diet_remind_chars`) are in characters, like Claude Code's own output limits; lower them if you mostly work in a language that takes more tokens per character.
 

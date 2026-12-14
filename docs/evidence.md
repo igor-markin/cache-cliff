@@ -5,9 +5,9 @@ Every number cache-cliff uses has one of three sources:
 - a measurement from your own session's transcript;
 - a setting you chose.
 
-This page records the checks behind the features. All runs were on macOS with Claude Code, Haiku 5.5 (`claude-haiku-5-5`) and Anthropic list prices. The installed copy of the plugin was disabled during each run and re-enabled after. Anything not checked is marked **not verified**.
+This page records the checks behind the features. All local runs were on macOS with Claude Code, Haiku 5.5 (`claude-haiku-5-5`) and Anthropic list prices. The Claude Projects observations come from cloud threads, as their sections say. The installed copy of the plugin was disabled during each run and re-enabled after. Anything not checked is marked **not verified**.
 
-## Image tokens (14.12.2026)
+## Image tokens (2026-12-14)
 
 - **Rule:** `⌈w/28⌉ × ⌈h/28⌉` visual tokens after the reference resize ([vision docs](https://platform.claude.com/docs/en/build-with-claude/vision)).
 - **Run:** `claude -p '<read .claude-plugin/icon.png once>' --model claude-haiku-5-5 --allowedTools Read --strict-mcp-config --settings '{"disableAllHooks":true}'`. Each run read one PNG: 1024×1024 or 28×28.
@@ -21,10 +21,10 @@ The setting uses PostToolUse `updatedToolOutput`, which "Replaces the tool's out
 
 | Date | Command | Result | Cost |
 |---|---|---|---|
-| 14.12 | `seq 1 20000` (106 KB) | Claude Code had already saved the output itself (`persistedOutputPath`). The hook received only 30,000 characters, so its own copy was incomplete. Fixed: such results are now left alone. Per [output limits](https://code.claude.com/docs/en/tools-reference#output-limits), past ~30,000 characters Claude gets "the path of a file saved to the session directory… plus a preview of up to 2,000 characters" | $0.0141 (with the clean-worker check) |
-| 14.12 | `seq 1 4000` (18,892 characters) | Claude saw the head, the tail and `[cache-cliff: 15,892 of 18,892 characters omitted. Full output: …]`. The saved file was complete | $0.0057 |
+| 2026-12-14 | `seq 1 20000` (106 KB) | Claude Code had already saved the output itself (`persistedOutputPath`). The hook received only 30,000 characters, so its own copy was incomplete. Fixed: such results are now left alone. Per [output limits](https://code.claude.com/docs/en/tools-reference#output-limits), past ~30,000 characters Claude gets "the path of a file saved to the session directory… plus a preview of up to 2,000 characters" | $0.0141 (with the clean-worker check) |
+| 2026-12-14 | `seq 1 4000` (18,892 characters) | Claude saw the head, the tail and `[cache-cliff: 15,892 of 18,892 characters omitted. Full output: …]`. The saved file was complete | $0.0057 |
 
-## clean-worker agent (14.12)
+## clean-worker agent (2026-12-14)
 
 - **Task:** "Write the integers from 1 to 50…".
 - **Result:** Claude started `cache-cliff:clean-worker`. The agent's reply was two lines: `File: /tmp/cclive/work/integers_1_to_50.txt` and a one-line summary. The file had 50 lines. The subagent's meta file records `agentType: cache-cliff:clean-worker`.
@@ -38,7 +38,7 @@ The setting uses PostToolUse `updatedToolOutput`, which "Replaces the tool's out
 - **clean-worker: passed.** The reply was `File: <path>` plus 3 lines; `check_reply` and `validate_doc` found no problems.
 - **handoff: passed.** A new `handoff-2026-12-14-1238-2d0ac79e.md` and `handoff-latest.md` were written, byte-identical; `validate_doc` found no problems.
 - **Finding 1:** the handoff reply was not a bare path. Line 1 was `/Users/…/cache-cliff/... no: the file is at <path>`. Nothing checked the reply. Fixed: `check_handoff_reply` at Stop (see [formats](formats.md#handoff-reply)).
-- **Finding 2:** the log's first entry of run 2 said `est … model=claude-opus-5-5`. Measured cause: at the resumed session's first UserPromptSubmit the transcript had no assistant calls yet, so `decide` took the no-transcript branch, which used `default_model`. SessionStart and UserPromptSubmit payloads carry no `model` (the 14.12 recordings); PostToolUse and Stop do. Fixed: the model from those payloads is kept in the session state; without one the log says `model=unknown`.
+- **Finding 2:** the log's first entry of run 2 said `est … model=claude-opus-5-5`. Measured cause: at the resumed session's first UserPromptSubmit the transcript had no assistant calls yet, so `decide` took the no-transcript branch, which used `default_model`. SessionStart and UserPromptSubmit payloads carry no `model` (the 2026-12-14 recordings); PostToolUse and Stop do. Fixed: the model from those payloads is kept in the session state; without one the log says `model=unknown`.
 
 ## clean-worker through SubagentHandback (2026-12-14, 12:40 Israel time)
 
@@ -58,7 +58,7 @@ Covered by end-to-end tests of the real hook command. Behaviour in a live intera
 
 ## Write and Edit output (`echo_tools`)
 
-Observed on 14.12 in this author's Claude Code session:
+Observed on 2026-12-14 in this author's Claude Code session:
 - The PostToolUse hook saw a 13,286-character Write result and nudged.
 - Claude, however, received only the line "File created successfully at: <path>" as the tool result.
 
@@ -66,7 +66,7 @@ So the hook payload's `tool_response` for Write echoes the file, but the model d
 
 **Not verified:** the exact `tool_response` shape for Edit, MultiEdit and NotebookEdit. They are listed because they write files the same way.
 
-## Claude Projects threads (14.12, reported by the project's cloud thread)
+## Claude Projects threads (2026-12-14, reported by the project's cloud thread)
 
 Source: the cloud thread of the author's Claude Project, about 12:20 Israel time. The thread reported these facts; they were not reproduced from this machine.
 - The plugin is loaded in project threads. The thread's container has `/root/.claude/plugins/synced/<org>_<id>/cache-cliff` and `cache-cliff~g2`. The agent `cache-cliff:clean-worker` and the skills `cache-cliff:handoff` and `cache-cliff:settings` were in the thread's tool lists.
@@ -74,15 +74,15 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 - So the cloud environment sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000`. That is not the 400K `auto` default, and the plugin read it correctly.
 - The hint went to the model only (`show_to` is `model` in Projects), so the user saw nothing. That is as designed.
 
-**Not verified:** whether a Stop-hook `systemMessage` (the stats line) is shown to the user in the project chat. The synced plugin version did not have the stats line yet.
+At the time of this report the synced plugin version did not have the stats line yet. Whether a Stop-hook `systemMessage` (the stats line) is shown to the user in the project chat was measured later: see [Stats line](#stats-line).
 
 ## Stats line
 
 - It is the Stop hook's `systemMessage`: "Warning message shown to the user" ([hooks](https://code.claude.com/docs/en/hooks#json-output)).
 - It was computed offline on a real transcript. Seen in a live interactive session: **not verified**. `claude -p` does not print it.
 - Shown in cloud sessions: **not verified**.
-- **2026-12-14, claude.ai Projects thread (Claude desktop app, macOS):** the Stop-hook stats line (`systemMessage`) is **not visible** to the user under the assistant reply. Source: Igor's screenshot and answer in the project thread, 12:39 Israel time. Cause **not verified**: the Projects UI may not render `systemMessage`, or the Stop hook may not fire in the cloud session.
-- **Cause found in the code (2026-12-14):** `stats_line()` returned `None` whenever there was no transcript, and Projects threads have no transcript (their hint says it is an estimate without a transcript, as reported by the project thread). So the line could not appear there, whatever the UI does. Fixed: without a transcript the line is built from the same estimate as the hint (`estimate_without_transcript`) and starts with `ESTIMATE (no transcript)`; it has no turn or session cost. Whether the Projects UI renders a Stop `systemMessage` is still **not verified**.
+- **2026-12-14, claude.ai Projects thread (Claude desktop app, macOS):** the Stop-hook stats line (`systemMessage`) is **not visible** to the user under the assistant reply. Source: the author's screenshot and answer in the project thread, 12:39 Israel time. Cause **not verified**: the Projects UI may not render `systemMessage`, or the Stop hook may not fire in the cloud session.
+- **Cause found in the code (2026-12-14):** `stats_line()` returned `None` whenever there was no transcript, and Projects threads have no transcript (their hint says it is an estimate without a transcript, as reported by the project thread). So the line could not appear there, whatever the UI does. Fixed: without a transcript the line is built from the same estimate as the hint (`estimate_without_transcript`) and starts with `ESTIMATE (no transcript)`; it has no turn or session cost. Measured later the same day (v0.2.2): the Stop hook ran (`stop` logged at 11:23:32Z) and its line was not shown under the reply, so the Projects UI does not render a Stop `systemMessage`. Since 0.2.3 Claude adds the line to its reply instead (`stats_in_reply`), and Projects shows it there (seen live 2026-12-14).
 
 ## Compaction point
 
@@ -121,7 +121,7 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 
 **Question:** can the no-transcript estimate (`estimate_without_transcript`, for Claude Projects) be on by default?
 
-**Method** (14.12, offline, free; `scripts/dev/estimate_eval.py`):
+**Method** (2026-12-14, offline, free; `scripts/dev/estimate_eval.py`):
 - At each of 8,175 prompts in 771 local Claude Code sessions with enough calls, the estimate `C_est = S + chars / 2.2 + image_tokens` was compared with the real `C` from usage.
 - `chars` are counted as the hooks count them.
 - `S` was 78,086, the median of the real session starts.
@@ -154,7 +154,7 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 
 All money and token figures come from the token counts Anthropic returns for each call, so they are exact in any language. The output-diet thresholds are in characters, like Claude Code's own output limits.
 
-Characters per token was measured on 14.12, offline and free, from the author's local transcripts. The script is `scripts/dev/chars_per_token.py`.
+Characters per token was measured on 2026-12-14, offline and free, from the author's local transcripts. The script is `scripts/dev/chars_per_token.py`.
 
 - **Pairs:** two consecutive main-conversation model calls with exactly one text tool result between them, at least 2,000 characters long. Pairs with an extra context insert between the calls (hook context, MCP or tool deltas) were dropped.
 - **Delta:** `delta = ctx(next) − ctx(previous) − output_tokens(previous)`. That is the result's tokens plus a small wrapper.

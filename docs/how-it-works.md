@@ -9,14 +9,18 @@ Measurements and live checks are in [evidence.md](evidence.md).
 
 ## Hooks
 
-The plugin uses four hooks (`hooks/hooks.json`):
+The plugin uses eight hook events (`hooks/hooks.json`):
 
 | Hook | What cache-cliff does |
 |---|---|
-| `SessionStart` | Adds the output-diet rule to Claude's context |
-| `UserPromptSubmit` | Break-even hint: remind, or block (`on_hint`) |
-| `PostToolUse` | Counts output; nudges after big output; optionally trims Bash output (`trim_big_output`) |
-| `Stop` | Prints the stats line (`stats_line`) |
+| `SessionStart` | Adds the output-diet rule to Claude's context; restarts the count after compact or clear |
+| `UserPromptSubmit` | Break-even hint: remind, or block (`on_hint`); in Projects, the stats line for the reply (`stats_in_reply`) |
+| `PostToolUse` | Counts output; nudges after big output; trims big Bash output (`trim_big_output`); checks handoff and clean-worker files after each write |
+| `Stop` | Prints the stats line (`stats_line`); checks the `/cache-cliff:handoff` reply |
+| `PostCompact` | Restarts the estimate from the compaction summary (`compact_summary`) |
+| `SubagentStart` (`cache-cliff:clean-worker`) | Creates the clean-worker result file and tells the agent its path |
+| `SubagentStop` (`cache-cliff:clean-worker`) | Checks the clean-worker reply |
+| `PreToolUse` | `Agent\|Task`: keeps the clean-worker model in range; `SubagentHandback`: checks the clean-worker reply; `Bash`: denies Bash inside clean-worker unless `worker_bash` is on |
 
 Hook semantics are in the [hooks reference](https://code.claude.com/docs/en/hooks).
 
@@ -71,15 +75,18 @@ With `block_on: cache_expired`, it blocks only when `idle > ttl`.
 ## Compaction point and window
 
 ```text
-window = context_windows[model] or the models overview value (1,000,000 for current models)
+window  = context_windows[model] or the models overview value (1,000,000 for current models)
+window  = 200,000                                          if CLAUDE_CODE_DISABLE_1M_CONTEXT=1 and window ≥ 1,000,000
 compact = compact_window                                   if set
-        else CLAUDE_CODE_AUTO_COMPACT_WINDOW               (environment, then settings env)
-        else 200,000                                       if CLAUDE_CODE_DISABLE_1M_CONTEXT=1
         else window                                        if DISABLE_AUTO_COMPACT / DISABLE_COMPACT / autoCompactEnabled=false
+        else CLAUDE_CODE_AUTO_COMPACT_WINDOW               (environment, then settings env)
         else modelSettings[model].autoCompactWindow, then autoCompactWindow
              (.claude/settings.local.json, .claude/settings.json, ~/.claude/settings.json)
+        else 200,000                                       if CLAUDE_CODE_DISABLE_1M_CONTEXT=1
         else 400,000                                       ("auto" on current 1M models)
 compact = min(compact, window)
+compact = min(compact, (compact − 20,000) · pct / 100)     with CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = pct (1 to 99),
+                                                           not for compact_window or auto-compact off
 ```
 
 Sources:
@@ -90,6 +97,7 @@ Sources:
 
 Not visible to the plugin:
 - a size saved only to your claude.ai account;
+- the `--autocompact` flag and managed settings;
 - the "later in some cases" extension past 400K.
 
 ## Images
@@ -101,7 +109,7 @@ tokens = ⌈w' / p⌉ × ⌈h' / p⌉,   p = image_patch_px (28)
 ```
 
 - Sources: [vision](https://platform.claude.com/docs/en/build-with-claude/vision) and the [reference resize code](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading).
-- Measured 14.12: 1024×1024 = 1,368 tokens over a 28×28 control, an exact match.
+- Measured 2026-12-14: 1024×1024 = 1,368 tokens over a 28×28 control, an exact match.
 
 ## Cost of a call (stats line)
 
@@ -147,7 +155,7 @@ trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > big_
   - prints `handoff_prompt`.
 - Claude fills in the sections. The plugin checks the file after every edit and, once it is valid, copies it to `handoff_latest`. Format and rules: [formats.md](formats.md#handoff-file).
 - After that: `/clear` and paste it, or start a new thread with it.
-- The skill's command reads `cache-cliff.json` files and `CACHE_CLIFF_*` variables. Plugin options set with `/plugin configure` are read from `pluginConfigs` in `~/.claude/settings.json`.
+- The skill's command reads `cache-cliff.json` files and `CACHE_CLIFF_*` variables. Plugin options set in `/plugin` (**Configure options**) are read from `pluginConfigs` in `~/.claude/settings.json`.
 
 ## Strict files and outputs
 
@@ -179,7 +187,7 @@ miss  = miss_rate or estimate_miss_rate
 ```
 
 - `counted_characters` are the prompts, tool inputs and outputs, and replies the hooks saw.
-- The hint uses `miss_rate` and the TTL default.
+- TTL: `cache_ttl_minutes`, or 60 min when it is 0 (Claude Code's default for the main conversation on a subscription within plan usage).
 - It is marked ESTIMATE.
 - Measured accuracy is in [evidence.md](evidence.md#estimate-without-a-transcript).
 

@@ -39,7 +39,7 @@ cache-cliff: the stats line was not shown because it is malformed: it has the un
 | [Trim marker](#trim-marker) | `fmt_trim_marker` | `trim_marker`, `trim_keep_chars` | `Golden.test_trim_marker`, `Texts.test_trim_keep_and_marker` | `checked`, one line | — |
 | [Handoff file](#handoff-file) | template + Claude | `handoff_*` | `StrictFiles.*` | — | `validate_doc` after every Write/Edit |
 | [clean-worker result file](#clean-worker-result-file) | template + the agent | `worker_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `validate_doc` after every Write/Edit |
-| [clean-worker reply](#clean-worker-reply) | the agent | `worker_reply_max_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `check_reply` at SubagentStop |
+| [clean-worker reply](#clean-worker-reply) | the agent | `worker_reply_max_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `check_reply` at PreToolUse of `SubagentHandback`, else at SubagentStop |
 | [Settings report](#settings-report) | `fmt_settings_report` | — | `Golden.test_settings_report_header_and_rows`, `HookOutput.test_command_modes_print_valid_text` | `checked` (templates may be shown) | — |
 | [Handoff instruction](#handoff-file) | `handoff_prompt` | `handoff_prompt`, `handoff_latest_text` | `Handoff.*`, `HookOutput.test_command_modes_print_valid_text` | `checked` | — |
 | [Hook JSON output](#hook-json-output) | `emit` | — (fixed by Claude Code) | `HookOutput.*` | `hook_output_problems` | — |
@@ -59,14 +59,14 @@ Shown at `UserPromptSubmit`: to you as `systemMessage`, to Claude as `additional
 |---|---|
 | `cold` | `hint_cold_text` when idle > TTL: `The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. ` |
 | `how` | `hint_measured_text`: `measured from this session, cache miss {miss}`. Or `hint_estimate_text`, followed by `hint_unsized_text` |
-| `share` | `hint_share_text`: `, {pct} of the {compact} tokens where Claude Code compacts ({source})` |
+| `share` | `hint_share_text`: `, {pct} of {compact} tokens; Claude Code compacts at or before that point ({source})`. On `auto` at 400K Claude Code compacts at about 367K |
 | `warm` | `hint_warm_text`: ` Cache {cache}.`, where `{cache}` is `cache_warm_text` (`warm, {left} of {ttl} min left`) |
-| `advice` | `advice_cli` or `advice_project` |
+| `advice` | the break-even step count, then `advice_cli`; in Projects `advice_project_self` (`project_handoff: self`) or `advice_project`. The step count is `hint_payoff_now_text` (`A fresh session is cheaper from the next step. `) when it is 1, else `hint_payoff_text` (`A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. `), and nothing past 100 steps |
 
 Example:
 
 ```text
-🧗 cache-cliff: Each step re-reads 355,000 tokens (measured from this session, cache miss 0.5%, 88.8% of the 400,000 tokens where Claude Code compacts (auto)). Cache warm, 58 of 60 min left. Your next 10 steps (setting steps_ahead) cost $0.85 here vs $0.34 in a fresh session of 30,000 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). If the task is long: finish the current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. Short task left? Just finish here.
+🧗 cache-cliff: Each step re-reads 355,000 tokens (measured from this session, cache miss 0.5%, 88.8% of 400,000 tokens; Claude Code compacts at or before that point (auto)). Cache warm, 58 of 60 min left. Your next 10 steps (setting steps_ahead) cost $0.85 here vs $0.34 in a fresh session of 30,000 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). A fresh session pays off after 4 steps; if fewer steps are left, staying here is cheaper. If the task is long: finish the current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. Short task left? Just finish here.
 ```
 
 ## Block reason
@@ -93,7 +93,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 
 ## Stats line
 
-One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones; after it leave an empty line and then a line with --- (a horizontal rule). Put it in a plain text message (post_message in Projects), never in the text of a widget, card or question block: that text is only a preview and the person does not see it (setting stats_in_reply): {line}`. A widget's text is only its preview: on 14.12 a thread ended its turns with a question block and the person never saw the line. The rule separates turns in the chat.), one line, and Claude ends its reply with it. That line is as of the prompt.
+One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones; after it leave an empty line and then a line with --- (a horizontal rule). Put it in a plain text message (post_message in Projects), never in the text of a widget, card or question block: that text is only a preview and the person does not see it (setting stats_in_reply): {line}`. A widget's text is only its preview: on 2026-12-14 a thread ended its turns with a question block and the person never saw the line. The rule separates turns in the chat.), one line, and Claude ends its reply with it. That line is as of the prompt.
 
 ```text
 {prefix}{context}{sep}{compacted}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
@@ -126,7 +126,7 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 Example:
 
 ```text
-🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $1.20 · next 10: $4.10 here / $2.20 fresh
+🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $0.21 · next 10: $0.76 here / $1.37 fresh
 ```
 
 The same line added to a reply in Claude Projects (short style; no transcript there, so the TTL is the subscription default, 1 hour):
@@ -154,7 +154,7 @@ With `cache_ttl_minutes: 5` (API key or usage credits) the next steps are priced
 Examples:
 
 ```text
-🧗 286,884 / 400,000 until compaction (72%) · window 1,000,000 · cache expired · next 10: $0.85 here, $0.34 fresh
+🧗 286,884 / 400,000 until compaction (72%) · window 1,000,000 · cache warm, 58 of 60 min left · next 10: $0.85 here, $0.34 fresh
 🧗 286,884 / 400,000 until compaction (72%) · window 1,000,000 · cache warm, 58 of 60 min left · measuring (3/10 calls)
 🧗 cache-cliff: waiting for the first model call
 ```
@@ -214,7 +214,7 @@ File: <absolute path of the result file>
 <1 to worker_reply_max_lines lines, at most worker_reply_max_chars characters in total>
 ```
 
-`check_reply` runs at `SubagentStop`. It checks:
+`check_reply` runs at PreToolUse of `SubagentHandback` (the report is `tool_input.message`; a bad report is denied) and otherwise at `SubagentStop`. It checks:
 - the `File:` line;
 - that the path is absolute, exists and is the file the plugin created;
 - that the file is valid;
@@ -237,7 +237,7 @@ If the reply is not valid, the agent is kept running with `invalid_reply_text` (
 - On every load, each value from a file, plugin option or `CACHE_CLIFF_*` variable is checked by `config_problems`. It must be:
   - a known key;
   - the right type;
-  - one of the allowed values (`on_hint`, `block_on`, `show_to`, `surface`, `stats_parts`);
+  - one of the allowed values (`on_hint`, `block_on`, `show_to`, `surface`, `stats_in_reply`, `stats_style`, `project_handoff`, `worker_model_default`, `worker_model_min`, `worker_model_max`, and each item of `stats_parts`);
   - not negative;
   - for `stats_texts`, only known keys.
 - An invalid value is ignored, and the default or the next source is kept.
@@ -274,6 +274,7 @@ Every hook prints through `emit(event, output)`. Before printing, `hook_output_p
 - **Other `hookSpecificOutput` fields allowed per event:**
   - SessionStart, UserPromptSubmit, SubagentStart: `additionalContext`;
   - PostToolUse: `additionalContext`, `updatedToolOutput`;
+  - PreToolUse: `permissionDecision` (`allow`, `deny` or `ask`, always with `permissionDecisionReason`) and `updatedInput` (a non-empty object);
   - Stop, SubagentStop: none.
 - **`updatedToolOutput`:** must keep the Bash shape, with `stdout` and `stderr` as text ("The value must match the tool's output shape").
 

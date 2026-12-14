@@ -96,7 +96,7 @@ DEFAULTS = {
     'output_dir': '',           # where trimmed output is saved; '' = <state_dir>/out
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
-    'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
+    'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/384K (24%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
     'stats_in_reply': 'auto',   # 'on': also hand Claude the stats line at each prompt to end its reply with (for surfaces
                                 # that do not show hook messages); 'off': never; auto = on in Projects
     'stats_in_reply_text': ('cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of '
@@ -270,7 +270,7 @@ DEFAULTS = {
     'image_max_edge': 2576,     # high-resolution tier (Claude 4.7 and later); standard tier: 1568
     'image_max_visual_tokens': 4784,  # high-resolution tier; standard tier: 1568
     # --- Estimate where no transcript exists (Claude Projects threads). Off: nothing there is measured ---
-    # Measured 14.12 on 771 local Claude Code sessions, calibrated on half, checked on the other half (docs/evidence.md)
+    # Measured 2026-12-14 on 771 local Claude Code sessions, calibrated on half, checked on the other half (docs/evidence.md)
     'estimate_without_transcript': True,  # C = calibration * (start + counted characters / chars_per_token + images)
     'chars_per_token': 2.2,     # measured: tool output 2.0–2.5 (Latin, Cyrillic), Hebrew 1.38; Anthropic publishes no ratio
     'estimate_start_tokens': 78071,  # measured median context of a session's first call

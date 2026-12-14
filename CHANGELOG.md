@@ -8,14 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - `worker_effort` (default `medium`): clean-worker's effort as a setting; a call with another effort is sent back with the value to use, like the model.
 - Plugin options (`/plugin` → Configure options) for `worker_effort`, `worker_model_default`, `worker_model_min`, `worker_model_max` (Fable only with `fable`), `worker_bash`, `output_dir`, `trim_keep_chars` and `diet_remind_chars`.
-
-### Added
 - `hint_payoff_now_text`: when a fresh session is cheaper from the next step, the hint says so instead of "pays off after 1 step; if fewer steps are left, staying here is cheaper".
 
 ### Documentation
 - SECURITY.md lists every file the plugin writes (including trimmed Bash output, which can contain secrets) and every way it can block.
 - how-it-works: cache reads are 0.05× input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and 5.1, 0.1× on Haiku 5.5; the break-even example now pays off from step 10.
 - README: fixed four links to docs/subagents.md sections.
+- Docs match the code: the hint's share of the compaction point, the order in which the compaction point is read (README, how-it-works), `min_saving_pct` in the hint rule, plugin options instead of `/plugin configure`, the example settings file, and the stats line shown in Claude Projects.
 
 ### Changed
 - The hint's sums with `on_hint: remind` (the default): this turn runs in the old session anyway, so its cost, a cold re-write included, is no longer counted as a saving. Both sides count the steps after it, and the fresh side pays one more turn here to write the handoff (context re-read warm plus `handoff_tokens` of output). The hint says so (`hint_after_text`, `hint_handoff_turn_text`). Before, a cold-cache hint promised savings the person could not get by following it. With `on_hint: block` the sums are unchanged.
@@ -28,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - After a compaction a transcript can re-write earlier history; those copies were read as new calls (wrong fresh-session size and miss rate). Calls seen before the compaction are now skipped.
 - With `CLAUDE_CODE_DISABLE_1M_CONTEXT` every compaction setting is capped at 200K, as in Claude Code (before: `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000` showed 500,000), and a lower `autoCompactWindow` wins over the 200K default.
 - The opt-in live test turns off `trim_big_output`, since a trimmed output never nudges.
-- `stats_in_reply_text` says to put the line in a plain message (`post_message` in Projects), not in a widget's, card's or question block's text: that text is only a preview (14.12: a thread that ended its turns with a question block never showed the line).
+- `stats_in_reply_text` says to put the line in a plain message (`post_message` in Projects), not in a widget's, card's or question block's text: that text is only a preview (2026-12-14: a thread that ended its turns with a question block never showed the line).
 - A Projects thread's first turn (`<wake reason="spawn">`, the coordinator's task with the person's messages) now gets the stats line too; it was treated as a non-human wake.
 
 ## [0.2.6] — 2026-12-14
@@ -41,7 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Without a transcript (Claude Projects) the cache TTL was assumed to be 5 minutes, the API default. Claude Code requests the 1-hour TTL for the main conversation on a Claude subscription within plan usage ([prompt caching](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)), and Projects threads run on the person's subscription, so the estimate now uses 60 minutes. With an API key or usage credits, set `cache_ttl_minutes: 5`. Not measured in Projects: no transcript there shows the cache writes.
-- The stats line added to the reply (`stats_in_reply`, Claude Projects) showed "cache till 14:40" and the warm price, but it is made at the prompt and read after the reply, minutes later (14.12: made at 14:35, read at 14:47). With a 1-hour TTL it now shows the earliest expiry, "cache till 16:02 or later" (prompt time + TTL; each call in the reply renews the cache; keys `short_cache_from`, `cache_from`). With a 5-minute TTL it shows "cache 5 min, then cold" (keys `short_cache_ttl`, `cache_ttl`) and prices the next steps with a cold first step. The Stop hook line in the terminal still shows the clock time.
+- The stats line added to the reply (`stats_in_reply`, Claude Projects) showed "cache till 14:40" and the warm price, but it is made at the prompt and read after the reply, minutes later (2026-12-14: made at 14:35, read at 14:47). With a 1-hour TTL it now shows the earliest expiry, "cache till 16:02 or later" (prompt time + TTL; each call in the reply renews the cache; keys `short_cache_from`, `cache_from`). With a 5-minute TTL it shows "cache 5 min, then cold" (keys `short_cache_ttl`, `cache_ttl`) and prices the next steps with a cold first step. The Stop hook line in the terminal still shows the clock time.
 - The hint said "pays off after 1 steps"; `hint_payoff_text` now has `{steps}` (step or steps).
 
 ## [0.2.5] — 2026-12-14
@@ -64,9 +63,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.2.3] — 2026-12-14
 
 ### Fixed
-- Projects: the stats line is given only for a person's message, not for turns started by a GitHub event, a schedule or another session's report (14.12: the line repeated on every event).
-- `stats_in_reply_text`: the line goes once per turn, at the end of the last message only, followed by a horizontal rule (14.12: a turn with two messages repeated the same line).
-- Projects stats line: before the model is known (first prompt) it shows `cost after the first reply` instead of prices for `default_model` (14.12: $0.25 on the first turn, $0.01 on the next, Haiku). The time is marked ` UTC` when no `time_zone` is set and the system runs in UTC.
+- Projects: the stats line is given only for a person's message, not for turns started by a GitHub event, a schedule or another session's report (2026-12-14: the line repeated on every event).
+- `stats_in_reply_text`: the line goes once per turn, at the end of the last message only, followed by a horizontal rule (2026-12-14: a turn with two messages repeated the same line).
+- Projects stats line: before the model is known (first prompt) it shows `cost after the first reply` instead of prices for `default_model` (2026-12-14: $0.25 on the first turn, $0.01 on the next, Haiku). The time is marked ` UTC` when no `time_zone` is set and the system runs in UTC.
 
 ### Added
 - `min_saving_pct` (20): hint only when a fresh session is at least 20% cheaper; before, any saving (even $0.07 of $0.68) triggered it.
@@ -95,7 +94,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Every hook output goes through `emit`, which checks it against the documented hook output shape before printing; the settings report and the handoff instruction are checked too.
 - `/cache-cliff:handoff`: the reply is checked at Stop (bare path of the new file, then the Next step line; `invalid_handoff_reply_text`), after a live run where line 1 was not a bare path.
 - clean-worker: the report is also checked at PreToolUse of `SubagentHandback`, where newer Claude Code passes it; SubagentStop skips a report already checked there.
-
 - `echo_tools`: Write/Edit output is no longer counted or nudged (Claude sees only a short confirmation).
 - docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
 - `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.
@@ -111,7 +109,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The stats line was never shown without a transcript (claude.ai project threads): `stats_line()` returned nothing there. It is now built from the hint's estimate and starts with `ESTIMATE (no transcript)` (setting `estimate_without_transcript`).
 - The no-transcript estimate logged and priced `default_model` (claude-opus-5-5) for a session on another model, e.g. at a resumed session's first prompt. The model is now taken from PostToolUse and Stop payloads; without one it is shown as `unknown`.
 
-## [0.2.1] — unreleased
+## 0.2.1 — not released (merged into 0.2.2)
 
 Every number in the plugin is now documented by Anthropic, measured from your session, or your own setting. Nothing is rounded or guessed.
 
@@ -158,6 +156,5 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 [0.2.4]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.4
 [0.2.3]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.3
 [0.2.2]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.2
-[0.2.1]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.1
 [0.2.0]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.0
 [0.1.0]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.1.0
