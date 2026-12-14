@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.9] — 2026-12-14
+
 ### Removed
 - Strict mode: the settings `on_hint` (`remind` or `strict`, formerly `block`), `strict_on` (formerly `block_on`) and `strict_text` (formerly `block_text`). The hint never blocks a prompt now; it always works as `on_hint: remind` did: the hint is shown, your message goes on, and the hint turn runs in this session. Old settings with these names are silently ignored. Reason: after the fix below, which counts the turn that writes the handoff (it runs in the old session and re-reads the whole context, re-written when the cache expired), stopping the prompt saved almost nothing. The replay of 1,076 sessions on 2026-12-14 gave $67.21 (45.3%) for strict mode against $65.03 (41.7%) in normal mode, with more sessions that cost more (12 against 5).
 
@@ -172,7 +174,8 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/igor-markin/cache-cliff/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/igor-markin/cache-cliff/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/igor-markin/cache-cliff/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/igor-markin/cache-cliff/compare/v0.2.5...v0.2.6
