@@ -90,8 +90,6 @@ class Golden(unittest.TestCase):
             'model by difficulty with the Agent tool\'s model parameter: haiku to find, extract, reformat or count; '
             'sonnet for research, reviews, analysis and ordinary code; opus for architecture, hard reasoning and disputed decisions. '
             'cache-cliff keeps the choice between haiku and opus and uses sonnet when you name none.')
-        self.assertEqual(cc.text(S, 'strict_text'),
-            ' Your message was not sent (setting on_hint=strict). Send it again to continue in this session.')
 
     def test_settings_report_header_and_rows(self):
         r = cc.fmt_settings_report({'HOME': tempfile.mkdtemp(), 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp()})

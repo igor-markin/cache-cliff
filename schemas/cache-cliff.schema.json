@@ -32,22 +32,6 @@
       "type": "number",
       "default": 10
     },
-    "on_hint": {
-      "type": "string",
-      "default": "remind",
-      "enum": [
-        "remind",
-        "strict"
-      ]
-    },
-    "strict_on": {
-      "type": "string",
-      "default": "any_hint",
-      "enum": [
-        "any_hint",
-        "cache_expired"
-      ]
-    },
     "show_to": {
       "type": "string",
       "default": "auto",
@@ -453,10 +437,6 @@
     "nudge_text": {
       "type": "string",
       "default": "cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time write long output to a file and read only what you need with {search}; keep chat replies under {long} characters with a file link for the rest."
-    },
-    "strict_text": {
-      "type": "string",
-      "default": " Your message was not sent (setting on_hint=strict). Send it again to continue in this session."
     },
     "trim_keep_chars": {
       "type": "number",

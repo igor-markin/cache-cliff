@@ -108,8 +108,8 @@ if __name__ == '__main__':
     unittest.main()
 
 
-class Block(unittest.TestCase):
-    """on_hint=strict through the real hook command, as Claude Code runs it."""
+class NeverBlocks(unittest.TestCase):
+    """The hint never stops a prompt (strict mode was removed in 0.2.9), even with its old settings."""
     def setUp(self):
         sys.path.insert(0, os.path.join(ROOT, 'tests'))
         from test_cache_cliff import transcript
@@ -123,33 +123,13 @@ class Block(unittest.TestCase):
                                        'hook_event_name': 'UserPromptSubmit'}, self.home, env)[0].stdout
         return json.loads(out) if out.strip() else {}
 
-    def test_remind_is_default(self):
-        o = self.prompt(self.warm, 'next step', {})
+    def test_hint_goes_on(self):
+        for env in ({}, {'CACHE_CLIFF_ON_HINT': 'strict'}, {'CACHE_CLIFF_ON_HINT': 'block', 'CACHE_CLIFF_MIN_SAVING_PCT': '0'}):
+            o = self.prompt(self.warm, 'next step', env, sid=str(len(env)))
+            self.assertNotIn('decision', o)
+            self.assertIn('cache-cliff', o['systemMessage'])
+        o = self.prompt(self.cold, 'next step', {'CACHE_CLIFF_ON_HINT': 'strict', 'CACHE_CLIFF_MIN_SAVING_PCT': '0'}, sid='cold')
         self.assertNotIn('decision', o)
-        self.assertIn('cache-cliff', o['systemMessage'])
-
-    def test_block_then_resend_passes(self):
-        env = {'CACHE_CLIFF_ON_HINT': 'strict'}
-        o = self.prompt(self.warm, 'next step', env)
-        self.assertEqual(o['decision'], 'block')
-        self.assertIn('Send it again', o['reason'])
-        self.assertNotIn('hookSpecificOutput', o)          # Claude does not see the blocked message
-        self.assertEqual(self.prompt(self.warm, 'next step', env), {})   # resend passes, no second hint
-
-    def test_blocks_once_per_hint(self):
-        env = {'CACHE_CLIFF_ON_HINT': 'strict'}
-        self.assertEqual(self.prompt(self.warm, 'first', env)['decision'], 'block')
-        self.assertEqual(self.prompt(self.warm, 'something else', env), {})
-
-    def test_cache_expired_only(self):
-        # min_saving_pct 0: the cold re-write is paid on both sides (the handoff is written here), so the share saved is small
-        env = {'CACHE_CLIFF_ON_HINT': 'strict', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired', 'CACHE_CLIFF_MIN_SAVING_PCT': '0'}
-        warm = self.prompt(self.warm, 'next step', env, sid='w')
-        self.assertNotIn('decision', warm)                 # warm cache: only the reminder
-        self.assertIn('cache-cliff', warm['systemMessage'])
-        cold = self.prompt(self.cold, 'next step', env, sid='c')
-        self.assertEqual(cold['decision'], 'block')
-        self.assertIn('cache expired', cold['reason'])
 
 
 class EchoTools(unittest.TestCase):

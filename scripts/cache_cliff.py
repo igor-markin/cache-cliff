@@ -14,7 +14,7 @@ This hook runs on every prompt (UserPromptSubmit), reads the session transcript,
   paid in the old session before the fresh one starts.
 
 When a fresh session is at least `min_saving_pct` cheaper over the next N steps, it shows one hint (to you, to
-the model, or both). Pure Python, no dependencies, no network; it blocks a prompt only with `on_hint: strict`.
+the model, or both). Pure Python, no dependencies, no network; it never blocks a prompt.
 Settings: see DEFAULTS and README.md.
 
 Where there is no usable transcript (Claude Projects threads), the hint is an ESTIMATE from counted characters
@@ -29,7 +29,7 @@ Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (S
 compacted (PostCompact), worker-start (SubagentStart), worker-stop (SubagentStop), agent, worker-bash and handback
 (PreToolUse), statusline, settings, schema, handoff-prompt; reset is an alias of start kept for old hook files.
 """
-import datetime, glob, hashlib, json, os, re, shlex, sys, time
+import datetime, glob, json, os, re, shlex, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -81,8 +81,6 @@ DEFAULTS = {
     'min_saving_pct': 20,       # hint only when the fresh session is at least this % cheaper over steps_ahead; 0 = any saving
     'reset_ratio': 0.5,         # context fell below this share of the last hint -> it was compacted, hint anew
     'miss_rate_min_calls': 10,  # measure the miss rate only after this many model calls; no hint before
-    'on_hint': 'remind',        # 'remind': show the hint, the message goes on; 'strict': stop the message once, resend to go on
-    'strict_on': 'any_hint',    # with on_hint=strict: 'any_hint', or 'cache_expired' (only after idle longer than the TTL)
     'show_to': 'auto',          # 'user' (systemMessage), 'model' (additionalContext), 'both'; auto = both, model in Projects
     'surface': 'auto',          # 'cli' (/clear, /compact) or 'project' (new thread only); auto = detect
     'default_model': 'claude-opus-5-5',  # prices used when the transcript names no known model
@@ -160,7 +158,7 @@ DEFAULTS = {
     'hint_text': ('🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} '
                   'steps{after} (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} '
                   'handoff tokens{handoff_turn} (Anthropic list prices, {model}). {advice}'),
-    'hint_after_text': ' after this one',          # on_hint: remind, where this turn runs here anyway
+    'hint_after_text': ' after this one',          # this turn runs here anyway
     'hint_handoff_turn_text': ', writing the handoff here included',
     'hint_payoff_text': 'A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. ',
     'hint_payoff_now_text': 'A fresh session is cheaper from the next step. ',  # when it pays off after 1 step
@@ -207,7 +205,6 @@ DEFAULTS = {
     'nudge_text': ('cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time '
                    'write long output to a file and read only what you need with {search}; keep chat replies under '
                    '{long} characters with a file link for the rest.'),
-    'strict_text': ' Your message was not sent (setting on_hint=strict). Send it again to continue in this session.',
     'trim_keep_chars': 0,       # characters kept at the start and at the end of each stream; 0 = long_output_chars / 2
     'trim_marker': ('[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines '
                     'you need with {search}.]'),
@@ -445,21 +442,22 @@ def _cast(v, e):
     return e
 
 
-ENUMS = {'on_hint': ['remind', 'strict'], 'strict_on': ['any_hint', 'cache_expired'],
-         'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
+ENUMS = {'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
          'stats_in_reply': ['auto', 'on', 'off'], 'project_handoff': ['self', 'advise'], 'stats_style': ['auto', 'full', 'short'],
          'worker_model_default': ['', 'caller', 'haiku', 'sonnet', 'opus', 'fable'],
          'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable'],
          'worker_effort': ['low', 'medium', 'high', 'xhigh', 'max']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
 STATS_PARTS = ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next', 'agents', 'files']
-OLD_NAMES = {'block_on': 'strict_on', 'block_text': 'strict_text'}   # renamed in 0.2.9; old names still work
+OLD_NAMES = {}
+# Strict mode (stop the prompt once and show the hint) was removed in 0.2.9: the handoff is written in the old session,
+# so stopping the prompt saved almost nothing (replay 2026-12-14: $67.21 vs $65.03). Its settings are ignored.
+REMOVED = {'on_hint', 'strict_on', 'strict_text', 'block_on', 'block_text'}
 
 
 def _legacy(k, v):
-    """Old setting names and on_hint=block (before 0.2.9) as their new names."""
-    k = OLD_NAMES.get(k, k)
-    return k, ('strict' if k == 'on_hint' and v == 'block' else v)
+    """Old setting names as their new names."""
+    return OLD_NAMES.get(k, k), v
 
 
 CONFIG_ERRORS = []      # filled by load_settings_sources; shown at session start and by /cache-cliff:settings
@@ -518,6 +516,7 @@ def load_settings_sources(env=os.environ):
         if not isinstance(d, dict):
             CONFIG_ERRORS.append(f'{label}: must be a JSON object'); continue
         for k, v in d.items():
+            if k in REMOVED: continue
             k, v = _legacy(k, v)
             bad = config_problems(k, v)
             if bad: CONFIG_ERRORS.append(f'{label}: {bad}')
@@ -665,10 +664,9 @@ def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0, h
     """USD for the next n steps: staying (context c) vs a fresh session (S + H). Each side is priced at the
     tier for its own prompt length. Both sides write the same D = miss * c new tokens per step (see measure).
     The fresh side always pays the turn that writes the handoff in this session, before the fresh one starts.
-    handoff_out None: you start fresh before this turn (on_hint: strict, or the stats line before your next
-    prompt). Staying pays this turn, cold if the cache expired; so does the handoff turn (out = output price
+    handoff_out None: you start fresh before this turn (the stats line: before your next prompt). Staying pays this turn, cold if the cache expired; so does the handoff turn (out = output price
     per MTok, for its H tokens).
-    handoff_out = output price per MTok: this turn runs here anyway (on_hint: remind), so its cost, a cold
+    handoff_out = output price per MTok: this turn runs here anyway (the hint), so its cost, a cold
     re-write included, is the same on both sides and is left out. Both sides count the n steps after it, and
     the handoff turn after it reads c warm."""
     d = miss * c
@@ -1462,7 +1460,7 @@ def decide(ev, s, now=None, state=None, env=os.environ):
         last, est = st.get('prev_last'), True
     pause = (now - (last or now)) / 60
     H = s['handoff_tokens']
-    runs_here = not would_block(s, pause > ttl)     # remind: this turn runs in this session whatever the hint says
+    runs_here = True                                # the prompt is never stopped: this turn runs in this session
     hout = out_rate(model, s, c) if runs_here else None
     stay, fresh = costs(c, S, H, s['steps_ahead'], miss, ttl, pause, rates(model, s, c), rates(model, s, S + H),
                         s.get('price_multiplier') or 1.0, handoff_out=hout, out=out_rate(model, s, c))
@@ -1506,24 +1504,6 @@ def diet_nudge(ev, st, s, chars):
     if last is not None and st.get('chars', 0) - last < s['diet_remind_chars']: return None
     st['nudged_at_chars'] = st.get('chars', 0)
     return fmt_nudge(s, ev.get('tool_name'), chars)
-
-
-BLOCK_TAIL = DEFAULTS['strict_text']
-
-
-def prompt_hash(p):
-    return hashlib.sha256(str(p or '').strip().encode('utf-8', 'ignore')).hexdigest()[:16]
-
-
-def should_block(s, st):
-    """Block only with on_hint=strict; with strict_on=cache_expired, only when this hint found the cache expired."""
-    return would_block(s, bool(st.get('hint_cold')))
-
-
-def would_block(s, cold):
-    if s.get('on_hint') != 'strict': return False
-    if s.get('strict_on') == 'cache_expired': return cold
-    return True
 
 
 def trim_output(ev, st, s, sid):
@@ -1812,11 +1792,8 @@ def main():
         st['turn_agents'], st['turn_trims'], st['reply_line'] = [], 0, False
         tally(st, measure_size(ev.get('prompt'), s), now)
         if st.get('compacted_at') and human_prompt(ev.get('prompt')): st['since_compact'] = (st.get('since_compact') or 0) + 1
-        ph = prompt_hash(ev.get('prompt'))
-        resent = st.pop('blocked_hash', None) == ph     # the message we stopped, sent again: let it through
+        st.pop('blocked_hash', None)                # left by strict mode before 0.2.9
         msg, line = decide(ev, s, now=now, state=st)
-        block = bool(msg) and not resent and should_block(s, st)
-        if block: st['blocked_hash'] = ph
         save_state(sid, st)
         if s.get('log_file'):
             try:
@@ -1832,9 +1809,6 @@ def main():
                 save_state(sid, st)
         if not msg:
             if extra: emit('UserPromptSubmit', {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': extra}}, s)
-            return
-        if block:
-            emit('UserPromptSubmit', {'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'strict_text'), 'strict_text')}, s)
             return
         show = s['show_to']
         if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'

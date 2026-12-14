@@ -5,17 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Removed
+- Strict mode: the settings `on_hint` (`remind` or `strict`, formerly `block`), `strict_on` (formerly `block_on`) and `strict_text` (formerly `block_text`). The hint never blocks a prompt now; it always works as `on_hint: remind` did: the hint is shown, your message goes on, and the hint turn runs in this session. Old settings with these names are silently ignored. Reason: after the fix below, which counts the turn that writes the handoff (it runs in the old session and re-reads the whole context, re-written when the cache expired), stopping the prompt saved almost nothing. The replay of 1,076 sessions on 2026-12-14 gave $67.21 (45.3%) for strict mode against $65.03 (41.7%) in normal mode, with more sessions that cost more (12 against 5).
+
 ### Fixed
 - Strict mode left out the turn that writes the handoff. That turn runs in the old session and reads the whole context, re-written when the cache expired. `costs()` now adds it to the fresh side in strict mode and in the stats line's `next` sums, as remind mode already did, and `replay.py --mode ideal` adds it too. On the README example (875,810 tokens, cache expired) the fresh side goes from $0.41 to $4.21 against $4.56 for staying, so that session no longer gets a hint. An expired cache no longer makes a fresh session look cheaper on its own.
 - Cache writes are counted in tokens per step, the same on both sides. Before, the measured miss share was applied to each side's own context, so a fresh session was priced as if it wrote about C/(S+H) times fewer tokens per step. The context also grows by those tokens each step on both sides now.
 - The measured miss leaves out re-writes after an idle gap (they are priced as the first step) and uses the latest 20 warm steps.
 
-### Changed
-- `on_hint: block` is now `on_hint: strict` (strict mode), `block_on` is `strict_on` and `block_text` is `strict_text`, in the settings, plugin options, schema and docs. The old names still work.
-
 ### Documentation
-- Hero image: "Stop paying for a stale cache." with the best session in each mode: up to −50% in normal mode, up to −81% in strict mode. Totals, median, losses and examples stay in the evidence.
-- README and evidence: savings replay re-run with `--unpriced drop`, which keeps the 42 sessions with a `<synthetic>` call instead of skipping those segments: 1,070 sessions, 56 with a hint, 30.0% saved after the first hint (was 29.4%), 33.7% in strict mode (was 34.0%). Evidence adds how many sessions reached 100K, 200K, 400K and 800K and how many of them got a hint.
+- Hero image: "Stop paying for a stale cache." now shows two numbers from the replay after the fix above, normal mode only: −43% median per session (11 sessions with at least $1) and −42% in total after the first hint (31 sessions with a hint), instead of the best session (−50%, −81%).
+- README and evidence: savings replay re-run after the fix above on 1,076 sessions: $65.03 of $155.84 (41.7%) in 31 sessions. The strict-mode result ($67.21 of $148.24, 45.3%, 30 sessions) is kept in the evidence as history. The README hint example is the normal-mode hint the fixed code gives for the same session (the next 10 calls cost $4.64 either way, so following it saved $0 there). The earlier 30.0% and 33.7% are kept in the evidence as the numbers before the fix.
+- The docs no longer describe strict mode; the hook never blocks a prompt (README, how-it-works, formats, SECURITY, pull request template).
 
 ## [0.2.8] — 2026-12-14
 

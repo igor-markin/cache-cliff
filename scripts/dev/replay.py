@@ -7,11 +7,12 @@
 
 Hints are decided as cache_cliff.decide() does (measure, costs with handoff_out when the turn runs here,
 min_saving_pct, remind_every_tokens, reset_ratio; idle from the last main-conversation model call), with
-on_hint=remind for --mode remind and on_hint=strict for --mode ideal. Call prices: cache_cliff.call_cost.
+the hint turn running here for --mode remind (the plugin), and starting fresh before it for --mode ideal (a
+counterfactual: strict mode did this until 0.2.9). Call prices: cache_cliff.call_cost.
 --prices: JSON {"prices": {"model": [in, w5m, w1h, hit]}, "output_prices": {"model": usd}} added on top.
 
 After a hint switches the session:
-  ideal   (strict) a handoff turn runs in the old session first (c re-written if the cache expired, else read
+  ideal   a handoff turn runs in the old session first (c re-written if the cache expired, else read
           warm, + H output tokens); then the next call is the fresh session's first call: it writes S+H + its
           own new input; later calls read (real read - off), off = context left behind.
   remind  the hint turn runs in the old session at its real cost; at the next prompt a handoff turn is
@@ -85,7 +86,6 @@ def main_run(a):
     import cache_cliff as cc
     env = {}
     s = cc.load_settings(env=env)
-    s['on_hint'] = 'remind' if a.mode == 'remind' else 'strict'   # ideal = strict (strict_on any_hint)
     WHERE = cc.surface(s, {})
     if a.prices:
         extra = json.load(open(a.prices))
@@ -176,7 +176,7 @@ def main_run(a):
                     if miss is None: continue
                     # as decide(): idle from the last main-conversation model call; remind math when the turn runs here
                     pause = (e[1] - (last_call_at or e[1])) / 60
-                    runs_here = not cc.would_block(s, pause > ttl)
+                    runs_here = MODE == 'remind'
                     hout = cc.out_rate(model, s, c) if runs_here else None
                     pr_s, pr_f = cc.rates(model, s, c), cc.rates(model, s, S + H)
                     stay, fresh = cc.costs(c, S, H, N, miss, ttl, pause, pr_s, pr_f, s.get('price_multiplier') or 1.0, handoff_out=hout,
@@ -195,7 +195,7 @@ def main_run(a):
                                  left=N, real=0.0, cf=0.0, calls=[], clamped=0)
                         windows.append(w); HINTS.append(w)
                         if MODE == 'remind': pending = (c, S, model, ttl, w); hint_turn_calls = 0
-                        else:            # strict: the handoff is written in the old session before the fresh one starts
+                        else:            # ideal: the handoff is written in the old session before the fresh one starts
                             hc = handoff_cost(model, c, pause > ttl, ttl)
                             r['cf'] += hc; w['cf'] += hc; w['handoff_usd'] = hc
                             w['calls'].append(['handoff', c, 0.0, round(hc, 4), 0])
@@ -295,7 +295,7 @@ def main_summarize(a):
     out += ['', f'## Top {a.top} single-hint sessions, remind mode', '',
             '| session | model | seg/step | hint prompt (local) | last model call (local) | idle min | cache | c | S | calls | stay $ | fresh $ remind | fresh $ ideal (step) | plugin stay/fresh | decide() |',
             '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
-    s = cc.load_settings(env={}); s['on_hint'] = 'remind'
+    s = cc.load_settings(env={})
     texts = []
     for x in top:
         ys = [z for z in hi if z['fname'] == x['fname'] and z['seg'] == x['seg']]

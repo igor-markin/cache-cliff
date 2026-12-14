@@ -37,7 +37,7 @@ claude plugin validate --strict .
 
 # Decisions and constraints
 
-Strict mode stays off by default (on_hint: remind).
+The hint never blocks a prompt.
 No merge and no tag without the owner's yes.
 
 # Open questions
