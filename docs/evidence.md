@@ -187,12 +187,12 @@ Use these ratios to set the character thresholds per language. For example, `lon
 
 ## Hero image (2026-12-14)
 
-`assets/hero.webp` shows the replay above ([Savings replay](#savings-replay-2026-12-14-offline-no-model-calls), 1,070 of the author's real sessions, Anthropic list prices, default settings). Only percentages are shown, since prices change. All numbers are estimates of "if the hint had been followed":
+`assets/hero.webp` shows the replay above ([Savings replay](#savings-replay-2026-12-14-offline-no-model-calls), 1,070 of the author's real sessions, Anthropic list prices, default settings). The image shows only the first two points below; the rest is here. Only percentages are shown, since prices change. All numbers are estimates of "if the hint had been followed":
 
-- **30% less spent after a hint:** $330.95 → $231.58 over the 56 sessions with a hint.
-- **One session: up to −50%:** $24.92 → $12.38 of the spend after the first hint (session 74e0d430, Sonnet 5.5, 3 hints), the maximum among the 30 sessions with at least $1 after the first hint. Next: −46.2% ($22.27 → $11.98, 46b276d2) and −44.8% ($40.45 → $22.32, 706aab3e, the most dollars, $18.13). All Sonnet 5.5.
-- **Typical −19%:** the median of those 30 sessions, −18.7%.
-- **15 of 56 cost a little more:** $2.81 in total, against $99.37 saved. The largest in dollars is +$0.79 ($16.11 → $16.90, +4.9%, session 68b440a4); in percent, small sessions go higher (+143.8%, $0.19 → $0.47, f2ad92bd).
+- **−30% spend after a hint:** $330.95 → $231.58 over the 56 sessions with a hint.
+- **Up to −50% on a single session:** $24.92 → $12.38 of the spend after the first hint (session 74e0d430, Sonnet 5.5, 3 hints), the maximum among the 30 sessions with at least $1 after the first hint. Next: −46.2% ($22.27 → $11.98, 46b276d2) and −44.8% ($40.45 → $22.32, 706aab3e, the most dollars, $18.13). All Sonnet 5.5.
+- **Median:** −18.7% over those 30 sessions (not on the image).
+- **15 of 56 cost a little more** (not on the image): $2.81 in total, against $99.37 saved. The largest in dollars is +$0.79 ($16.11 → $16.90, +4.9%, session 68b440a4); in percent, small sessions go higher (+143.8%, $0.19 → $0.47, f2ad92bd).
 - **Not on the image:** the README's block-mode example (session e16f3be5, Sonnet 5.5, 2026-10-06, its first hint, after 163 minutes idle: 875,810 tokens in context, a fresh session of 76,066 + 4,000). Real next 10 calls $4.64, fresh $0.91 (−80%); the plugin predicted $4.51 and $0.41. The session ran before Claude Code moved auto-compact to about 400K, so the README example uses a compaction point of 1,000,000.
 - **Earlier numbers:** −29% (50 sessions, `<synthetic>` segments skipped) replaced by −30%; −70%, −49% and $32.84 (1,033 sessions) came from a replay that measured idle time from the last transcript line and counted repeated calls twice.
 - **Compaction:** the replay splits each session at its real `compact_boundary` entries. A hint's saving stops at the next compaction, and hints start anew after it, as in the plugin. If the fresh session would have avoided that compaction, its cost stays on both sides, so the saving is understated there.

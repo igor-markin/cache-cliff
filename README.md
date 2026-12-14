@@ -1,4 +1,4 @@
-![cache-cliff tells you when a fresh session is cheaper than going on. 30% less spent after a hint, in a replay of 1,070 real sessions with default settings (hints in 56 of them). One session: up to 50% less, typically 19% less; 15 of 56 cost a little more](assets/hero.webp)
+![cache-cliff tells you when a fresh session is cheaper than going on. 30% less spend after a hint, up to 50% less on a single session, in a replay of 1,070 real Claude Code sessions](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
