@@ -430,6 +430,25 @@
         "fable"
       ]
     },
+    "worker_effort": {
+      "type": "string",
+      "default": "medium",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "worker_effort_rule": {
+      "type": "string",
+      "default": " Call it with effort \"{effort}\" (setting worker_effort)."
+    },
+    "worker_effort_text": {
+      "type": "string",
+      "default": "cache-cliff: call cache-cliff:clean-worker again with effort \"{wanted}\" (you asked for \"{asked}\"; setting worker_effort)."
+    },
     "nudge_text": {
       "type": "string",
       "default": "cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time write long output to a file and read only what you need with {search}; keep chat replies under {long} characters with a file link for the rest."

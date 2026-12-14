@@ -1,4 +1,4 @@
-# Subagents: what they inherit, by chat type and by built-in agent (checked 14.12.2026)
+# Subagents: what they inherit, by chat type and by built-in agent (checked 2026-12-14)
 
 Sources:
 - SA: https://code.claude.com/docs/en/sub-agents
@@ -26,7 +26,7 @@ A non-fork subagent gets the following (all from SA):
 | Hooks from settings and plugins | yes | "Hooks on tool events from settings files, managed policy settings, and plugins all apply inside subagents" |
 | Fork (special mode) | inherits the whole conversation | "a fork, which inherits the parent conversation instead of starting fresh" |
 
-Back to the parent: only the subagent's final report. Its own tool calls stay in its own transcript, `<session>/subagents/agent-*.jsonl`. This was seen in the live run of 14.12; the fork wording in SA says the same: "only its final result comes back".
+Back to the parent: only the subagent's final report. Its own tool calls stay in its own transcript, `<session>/subagents/agent-*.jsonl`. This was seen in the live run of 2026-12-14; the fork wording in SA says the same: "only its final result comes back".
 
 cache-cliff:clean-worker: `omitClaudeMd: true`, `effort: medium` (the Claude Code default of the current models, so a higher session effort is not inherited), tools Read/Grep/Glob/Bash/Write/Edit/WebFetch/WebSearch, no SendMessage, so no sibling roster.
 - It still gets: its own system prompt plus environment details, the task, managed policy CLAUDE.md, a git status snapshot inside a repository, MCP tools, and plugin hooks.
@@ -36,7 +36,7 @@ cache-cliff:clean-worker: `omitClaudeMd: true`, `effort: medium` (the Claude Cod
 
 | Chat type | Plugin subagents load? | What they inherit | Source / status |
 |---|---|---|---|
-| Claude Code CLI (terminal, IDE) | yes | as in section 1 | SA; checked live 14.12: clean-worker ran and returned the path and a summary |
+| Claude Code CLI (terminal, IDE) | yes | as in section 1 | SA; checked live 2026-12-14: clean-worker ran and returned the path and a summary |
 | Claude Desktop, Code tab | yes, same engine and `~/.claude` | as in section 1 | PS: Claude Code "Loads"; not checked live |
 | Cloud sessions (claude.ai/code) | yes, from plugins enabled on your claude.ai account | as in section 1; repository CLAUDE.md is loaded | PJ: "enable them for your claude.ai account… and the cloud threads that Claude starts load them"; not checked |
 | Claude project threads (cloud) | as cloud sessions; repository agents also load | as in section 1. Repository `.claude/settings.json` hooks and `env` are not applied | PJ: "Cloud threads can load each repository's skills, agents, and commands"; "Hooks in .claude/settings.json: Not run". Whether plugin hooks run: not stated, not checked |
@@ -70,10 +70,10 @@ Turning them off:
 | Conversation history | none (SA: non-fork) | none |
 | CLAUDE.md, git status | skipped (SA) | CLAUDE.md skipped (`omitClaudeMd: true`); git status snapshot: inherited, not measured |
 | Writes files | no: "excludes Edit, Write, and NotebookEdit" (SA) | yes: its result file only, by its instructions |
-| What reaches the main context | the whole final report (SA: "final report only") | `File: <path>` plus at most 5 lines and 600 characters, checked by cache-cliff at SubagentStop ([formats](formats.md#clean-worker-reply)) |
+| What reaches the main context | the whole final report (SA: "final report only") | `File: <path>` plus at most 5 lines and 600 characters, checked by cache-cliff at PreToolUse of `SubagentHandback`, or at SubagentStop ([formats](formats.md#clean-worker-reply)) |
 | Plugin hooks inside it | yes: "Hooks from settings files, managed policy settings, and plugins also run inside subagents" ([hooks](https://code.claude.com/docs/en/hooks)) | yes, the same |
 
-**Seen live (14.12, Haiku 5.5):** a running clean-worker still gets the git status snapshot and the MCP server instructions; `omitClaudeMd` does not remove them ([evidence](evidence.md#clean-worker-through-subagenthandback-2026-12-14-1240-israel-time)). **Not verified:** how many tokens its system prompt takes.
+**Seen live (2026-12-14, Haiku 5.5):** a running clean-worker still gets the git status snapshot and the MCP server instructions; `omitClaudeMd` does not remove them ([evidence](evidence.md#clean-worker-through-subagenthandback-2026-12-14-1240-israel-time)). **Not verified:** how many tokens its system prompt takes.
 
 ## 5. clean-worker model
 

@@ -984,6 +984,29 @@ class Compaction(unittest.TestCase):
         self.assertNotIn('chars', st)
 
 
+class WorkerEffort(unittest.TestCase):
+    def ev(self, **ti):
+        return {'tool_input': dict(subagent_type=cc.WORKER, prompt='x', **ti)}
+
+    def test_default_needs_nothing(self):
+        self.assertIsNone(cc.worker_effort_verdict(self.ev(), S, {}))
+        self.assertIsNone(cc.worker_effort_verdict({'tool_input': {'subagent_type': 'Explore', 'effort': 'max'}}, S, {}))
+
+    def test_other_effort_is_sent_back_then_let_through(self):
+        out = cc.worker_effort_verdict(self.ev(effort='max'), S, st := {})
+        self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
+        self.assertIn('effort "medium"', out['hookSpecificOutput']['permissionDecisionReason'])
+        for _ in range(S['validate_retries'] - 1): cc.worker_effort_verdict(self.ev(effort='max'), S, st)
+        self.assertIsNone(cc.worker_effort_verdict(self.ev(effort='max'), S, st))
+
+    def test_setting_asks_for_its_value(self):
+        s = dict(S, worker_effort='high')
+        self.assertIsNotNone(cc.worker_effort_verdict(self.ev(), s, {}))
+        self.assertIsNone(cc.worker_effort_verdict(self.ev(effort='high'), s, {}))
+        self.assertIn('effort "high"', cc.diet_rule(s))
+        self.assertNotIn('worker_effort', cc.diet_rule(S))
+
+
 class WorkerModelVerdict(unittest.TestCase):
     def test_deny_names_the_model_then_gives_up(self):
         st = {}

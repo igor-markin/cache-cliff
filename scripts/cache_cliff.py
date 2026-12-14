@@ -96,7 +96,7 @@ DEFAULTS = {
     'output_dir': '',           # where trimmed output is saved; '' = <state_dir>/out
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
-    'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
+    'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/384K (24%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
     'stats_in_reply': 'auto',   # 'on': also hand Claude the stats line at each prompt to end its reply with (for surfaces
                                 # that do not show hook messages); 'off': never; auto = on in Projects
     'stats_in_reply_text': ('cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of '
@@ -197,7 +197,11 @@ DEFAULTS = {
     'worker_rules_missing_text': ' cache-cliff: the rules file {path} could not be read ({error}); setting worker_rules_file.',
     'worker_model_default': 'sonnet',   # clean-worker model when the caller names none; '' = the caller's model
     'worker_model_min': 'haiku',        # cheapest model clean-worker may run on
-    'worker_model_max': 'opus',         # most expensive model clean-worker may run on
+    'worker_model_max': 'opus',         # most expensive model clean-worker may run on; 'fable' allows Fable
+    'worker_effort': 'medium',          # clean-worker effort; medium = the Claude Code default of current models
+    'worker_effort_rule': ' Call it with effort "{effort}" (setting worker_effort).',   # added only when not medium
+    'worker_effort_text': ('cache-cliff: call cache-cliff:clean-worker again with effort "{wanted}" (you asked for '
+                           '"{asked}"; setting worker_effort).'),
     'nudge_text': ('cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time '
                    'write long output to a file and read only what you need with {search}; keep chat replies under '
                    '{long} characters with a file link for the rest.'),
@@ -266,7 +270,7 @@ DEFAULTS = {
     'image_max_edge': 2576,     # high-resolution tier (Claude 4.7 and later); standard tier: 1568
     'image_max_visual_tokens': 4784,  # high-resolution tier; standard tier: 1568
     # --- Estimate where no transcript exists (Claude Projects threads). Off: nothing there is measured ---
-    # Measured 14.12 on 771 local Claude Code sessions, calibrated on half, checked on the other half (docs/evidence.md)
+    # Measured 2026-12-14 on 771 local Claude Code sessions, calibrated on half, checked on the other half (docs/evidence.md)
     'estimate_without_transcript': True,  # C = calibration * (start + counted characters / chars_per_token + images)
     'chars_per_token': 2.2,     # measured: tool output 2.0–2.5 (Latin, Cyrillic), Hebrew 1.38; Anthropic publishes no ratio
     'estimate_start_tokens': 78071,  # measured median context of a session's first call
@@ -443,7 +447,8 @@ ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired
          'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
          'stats_in_reply': ['auto', 'on', 'off'], 'project_handoff': ['self', 'advise'], 'stats_style': ['auto', 'full', 'short'],
          'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
-         'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable']}
+         'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable'],
+         'worker_effort': ['low', 'medium', 'high', 'xhigh', 'max']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
 STATS_PARTS = ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next', 'agents', 'files']
 CONFIG_ERRORS = []      # filled by load_settings_sources; shown at session start and by /cache-cliff:settings
@@ -1148,6 +1153,24 @@ def worker_model_verdict(upd, asked, used, s, st):
                                    'permissionDecisionReason': reason}}
 
 
+AGENT_EFFORT = 'medium'   # `effort` in agents/clean-worker.md: what the worker runs at when the call names none
+
+
+def worker_effort_verdict(ev, s, st):
+    """PreToolUse output for a clean-worker call whose effort is not worker_effort, or None. The agent file sets
+    medium; another setting is asked for through the Agent tool's effort parameter, like the model (a deny with the
+    value to use, not updatedInput). After validate_retries denials the call goes through as asked."""
+    ti = ev.get('tool_input') or {}
+    if not isinstance(ti, dict) or ti.get('subagent_type') != WORKER: return None
+    wanted = s.get('worker_effort') or AGENT_EFFORT
+    asked = ti.get('effort') or AGENT_EFFORT
+    if asked == wanted: return None
+    if not retry(st, 'effort-' + asked, s): return None
+    reason = checked(s, 'worker effort', text(s, 'worker_effort_text', wanted=wanted, asked=asked), 'worker_effort_text')
+    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                   'permissionDecisionReason': reason}}
+
+
 def check_handback(ev, s, st):
     """PreToolUse on SubagentHandback inside the clean-worker: the report is tool_input.message (hooks reference,
     SubagentStop: "The report is that call's `message` input"). Denied with the list of problems until it matches."""
@@ -1435,6 +1458,8 @@ def diet_rule(s):
         if note and text(s, 'worker_model_rule', min='', max='', default=''):
             lo, hi = worker_model_range(s)
             rule += text(s, 'worker_model_rule', min=lo, max=hi, default=s.get('worker_model_default') or 'the caller\'s model')
+        if note and (s.get('worker_effort') or AGENT_EFFORT) != AGENT_EFFORT:
+            rule += text(s, 'worker_effort_rule', effort=s['worker_effort'])
     return checked(s, 'output-diet rule', rule, 'diet_rule')
 
 
@@ -1673,7 +1698,7 @@ def main():
                     with open(os.path.expanduser(s['log_file']), 'a', encoding='utf-8') as f:
                         f.write(fmt_log_line(fmt_log('worker_model', asked=asked or '-', used=used or '-', lo=lo, hi=hi)) + '\n')
                 except OSError: pass
-            out = worker_model_verdict(upd, asked, used, s, st)
+            out = worker_model_verdict(upd, asked, used, s, st) or worker_effort_verdict(ev, s, st)
             save_state(sid, st)
             if out: emit('PreToolUse', out, s)
             return

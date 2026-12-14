@@ -175,6 +175,82 @@
       "title": "Time zone",
       "description": "IANA time zone for times in the stats line, e.g. Asia/Jerusalem. Empty = the system's local time (UTC in cloud containers).",
       "default": ""
+    },
+    "worker_effort": {
+      "type": "string",
+      "title": "clean-worker effort",
+      "description": "Effort of the cache-cliff:clean-worker agent. medium (default) is the Claude Code default of Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5; the agent does not inherit a higher session effort.",
+      "options": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "medium"
+    },
+    "worker_model_default": {
+      "type": "string",
+      "title": "clean-worker model when none is named",
+      "description": "Model of cache-cliff:clean-worker when the call names none. Empty: the caller's model.",
+      "options": [
+        "",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ],
+      "default": "sonnet"
+    },
+    "worker_model_min": {
+      "type": "string",
+      "title": "Cheapest clean-worker model",
+      "description": "cache-cliff:clean-worker never runs on a cheaper model.",
+      "options": [
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ],
+      "default": "haiku"
+    },
+    "worker_model_max": {
+      "type": "string",
+      "title": "Most expensive clean-worker model",
+      "description": "cache-cliff:clean-worker never runs on a more expensive model. Set fable to allow Fable.",
+      "options": [
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ],
+      "default": "opus"
+    },
+    "worker_bash": {
+      "type": "boolean",
+      "title": "Bash in clean-worker",
+      "description": "Off (default): cache-cliff:clean-worker cannot run Bash. On: it can, but commands that send data out of the machine are still denied.",
+      "default": false
+    },
+    "output_dir": {
+      "type": "string",
+      "title": "Folder for saved Bash output",
+      "description": "Where trim_big_output saves whole Bash results. Empty: ~/.claude/cache-cliff/out.",
+      "default": ""
+    },
+    "trim_keep_chars": {
+      "type": "number",
+      "title": "Characters kept at each end of saved output",
+      "description": "How much of a saved Bash result Claude still sees at its start and at its end. 0: half of long_output_chars.",
+      "default": 0,
+      "min": 0
+    },
+    "diet_remind_chars": {
+      "type": "number",
+      "title": "Characters between nudges",
+      "description": "After a nudge, nudge again only after this many more characters came from tools.",
+      "default": 100000,
+      "min": 0
     }
   },
   "icon": "./.claude-plugin/icon.png"
