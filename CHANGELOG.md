@@ -5,9 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- `on_hint: block` is now `on_hint: strict` (strict mode), `block_on` is `strict_on` and `block_text` is `strict_text`, in the settings, plugin options, schema and docs. The old names still work.
+
 ### Documentation
-- Hero image: one message instead of three numbers: −30% spend after a hint ($99 saved); one session up to −50%, up to $18 saved. Median, losses and examples stay in the evidence.
-- README and evidence: savings replay re-run with `--unpriced drop`, which keeps the 42 sessions with a `<synthetic>` call instead of skipping those segments: 1,070 sessions, 56 with a hint, 30.0% saved after the first hint (was 29.4%), 33.7% with `on_hint: block` (was 34.0%). Evidence adds how many sessions reached 100K, 200K, 400K and 800K and how many of them got a hint.
+- Hero image: "Stop paying for a stale cache." with the best session in each mode: up to −50% in normal mode, up to −81% in strict mode. Totals, median, losses and examples stay in the evidence.
+- README and evidence: savings replay re-run with `--unpriced drop`, which keeps the 42 sessions with a `<synthetic>` call instead of skipping those segments: 1,070 sessions, 56 with a hint, 30.0% saved after the first hint (was 29.4%), 33.7% in strict mode (was 34.0%). Evidence adds how many sessions reached 100K, 200K, 400K and 800K and how many of them got a hint.
 
 ## [0.2.7] — 2026-12-14
 

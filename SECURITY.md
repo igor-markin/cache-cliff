@@ -11,7 +11,7 @@ to its hooks (and, in that session's folder, the transcripts of its subagents) a
   named `handoff-latest.md` (setting `handoff_latest`);
 - if you set `log_file`, one line per run there.
 
-It can stop things only in these documented ways: with `on_hint: block` it blocks the prompt that triggers a hint
+It can stop things only in these documented ways: with `on_hint: strict` it blocks the prompt that triggers a hint
 (once per hint); it sends Claude back to fix a handoff, clean-worker result or reply that breaks its format; and it
 denies Bash inside `cache-cliff:clean-worker` unless `worker_bash` is on, and a clean-worker model outside your range.
 If the hook itself fails, it prints nothing and lets everything through.

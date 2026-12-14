@@ -1,4 +1,4 @@
-![cache-cliff tells you when a fresh session is cheaper than going on. 30% less spend after a hint, $99 saved; one session: up to 50% less, up to $18 saved. Replay of 1,070 real Claude Code sessions](assets/hero.webp)
+![cache-cliff, a Claude Code plugin: stop paying for a stale cache. Up to 50% less per session in normal mode, up to 81% less in strict mode: the best sessions in a replay of 1,070 real Claude Code sessions](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
@@ -18,7 +18,7 @@ Prompt caching makes long sessions feel free. They are not:
 - **The cache is never hit 100%.** In one real session (Opus 5.5) we measured **1.2%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
 - **The cache expires.** After the TTL, your next prompt re-writes *everything* at 2× or 1.25× the input price ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). In Claude Code the main conversation gets a 1-hour TTL on a subscription within plan usage, and 5 minutes with an API key, usage credits or a cloud provider ([Claude Code docs](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)).
 
-**What it would have saved.** Replayed over 1,070 of the author's real Claude Code sessions on the current code (default settings, list prices, offline, no model calls), following every hint would have saved **$99.37**: **30.0%** of the spend after the first hint, in the 56 sessions that got a hint. It would have cost more in 15 of them ($2.81 in total), mostly because the work ended before the fresh session paid off its first write. With `on_hint: block` (you start fresh before the turn runs) the same replay saves $347.31, 33.7%. A large context alone does not trigger a hint: of the 313 sessions that reached 200K, 37 got one; of the 29 that reached 400K, 26. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#savings-replay-2026-12-14-offline-no-model-calls)).
+**What it would have saved.** Replayed over 1,070 of the author's real Claude Code sessions on the current code (default settings, list prices, offline, no model calls), following every hint would have saved **$99.37**: **30.0%** of the spend after the first hint, in the 56 sessions that got a hint. It would have cost more in 15 of them ($2.81 in total), mostly because the work ended before the fresh session paid off its first write. In strict mode (`on_hint: strict`, you start fresh before the turn runs) the same replay saves $347.31, 33.7%. A large context alone does not trigger a hint: of the 313 sessions that reached 200K, 37 got one; of the 29 that reached 400K, 26. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#savings-replay-2026-12-14-offline-no-model-calls)).
 
 So past a certain size, the cheapest next step is to write a short handoff and start fresh. Nobody computes that point by hand. cache-cliff does it on every prompt.
 
@@ -50,11 +50,11 @@ at or before that point (autoCompactWindow)). Your next 10 steps (setting steps_
 $0.41 in a fresh session of 76,066 + 4,000 handoff tokens (Anthropic list prices, claude-sonnet-5-5). A fresh
 session is cheaper from the next step. If the task is long: finish the current action, write a short handoff
 (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it
-for you. Short task left? Just finish here. Your message was not sent (setting on_hint=block). Send it again
+for you. Short task left? Just finish here. Your message was not sent (setting on_hint=strict). Send it again
 to continue in this session.
 ```
 
-This is the hint the current code prints with `on_hint: block` for a real session (Sonnet 5.5, 2026-10-06), replayed offline. That session ran before Claude Code moved auto-compact to about 400K and grew to 875,810 tokens, so the example uses a compaction point of 1,000,000 (`autoCompactWindow`). The real next 10 steps cost $4.64; in a fresh session they would have cost about $0.91 (−80%). With the default `on_hint: remind` this turn runs here anyway, so the hint compares the steps after it ([data and method](docs/evidence.md#hero-image-2026-12-14)).
+This is the hint the current code prints with `on_hint: strict` for a real session (Sonnet 5.5, 2026-10-06), replayed offline. That session ran before Claude Code moved auto-compact to about 400K and grew to 875,810 tokens, so the example uses a compaction point of 1,000,000 (`autoCompactWindow`). The real next 10 steps cost $4.64; in a fresh session they would have cost about $0.91 (−80%). With the default `on_hint: remind` this turn runs here anyway, so the hint compares the steps after it ([data and method](docs/evidence.md#hero-image-2026-12-14)).
 
 Every number in the hint is measured from your session, taken from Anthropic's published prices, or one of your settings. Nothing is rounded or guessed.
 
@@ -81,7 +81,7 @@ The hint also shows how much of the compaction point the session uses and whethe
 
 It shows (illustrative numbers): `🧗 355,000 / 400,000 until compaction (89%) · window 1,000,000 · cache warm, 58 of 60 min left · next 10: $1.19 here, $0.40 fresh`. The window size comes from Claude Code's own status line data.
 
-**Want a hard stop instead of a reminder?** Set `on_hint` to `block`. The message that triggers the hint is not sent; Claude Code shows the hint and your original message, and Claude sees neither. Send the same message again to continue in this session, or start fresh. Each hint blocks at most once. With `block_on: cache_expired` it blocks only when the cache expired after an idle break. This uses the documented `UserPromptSubmit` block ([hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)). Claude Code runs this hook for some messages you did not type too: scheduled tasks, `/loop`, background subagents reporting back and messages from other sessions. A block stops such a message once as well, so keep `remind` if you rely on them.
+**Want a hard stop instead of a reminder?** Set `on_hint` to `strict` (strict mode; the old value `block` still works). The message that triggers the hint is not sent; Claude Code shows the hint and your original message, and Claude sees neither. Send the same message again to continue in this session, or start fresh. Each hint blocks at most once. With `strict_on: cache_expired` it blocks only when the cache expired after an idle break. This uses the documented `UserPromptSubmit` block ([hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)). Claude Code runs this hook for some messages you did not type too: scheduled tasks, `/loop`, background subagents reporting back and messages from other sessions. A block stops such a message once as well, so keep `remind` if you rely on them.
 
 ## Where it works
 
@@ -121,7 +121,7 @@ Note: Claude's own words cost about the same in a file as in the chat; the savin
 
 ## Where to configure
 
-Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except blocking (`on_hint: remind`) and Bash inside clean-worker (`worker_bash: false`).
+Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except strict mode (`on_hint: remind`) and Bash inside clean-worker (`worker_bash: false`).
 
 Every setting has the same name everywhere. Precedence: `CACHE_CLIFF_*` environment variables, then plugin options, then `<project>/.claude/cache-cliff.json`, then `~/.claude/cache-cliff.json`.
 
@@ -214,8 +214,8 @@ Change the plugin options in `/plugin` (open **Installed**, select cache-cliff, 
 | `min_context_tokens` | `30000` | stay quiet below this |
 | `min_saving_pct` | `20` | hint only when a fresh session is at least this % cheaper over the next `steps_ahead` steps; `0` = any saving |
 | `reset_ratio` | `0.5` | context below this share of the last hint means it was compacted: hint anew |
-| `on_hint` | `remind` | `remind`: show the hint, the message goes on; `block`: stop that message once, resend to continue |
-| `block_on` | `any_hint` | with `on_hint: block`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
+| `on_hint` | `remind` | `remind`: show the hint, the message goes on; `strict`: stop that message once, resend to continue |
+| `strict_on` | `any_hint` | with `on_hint: strict`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
 | `estimate_without_transcript` | `true` | where there is no transcript (Projects): estimate `C`, marked ESTIMATE. Measured on held-out Claude Code sessions: context error median 7.5%, p90 21%; same hint decision 87.3%; the one Projects thread checked was at least 23% low ([evidence](docs/evidence.md#estimate-without-a-transcript)) |
@@ -296,7 +296,7 @@ Texts. Each is a template; `{name}` fields are filled in, and a text with an unk
 | `hint_handoff_turn_text` | `, writing the handoff here included` — with `on_hint: remind` the fresh side also pays one turn here to write the handoff (the context re-read warm plus `handoff_tokens` of output) |
 | `cache_warm_text`, `cache_expired_text` | cache state in the hint and the status line |
 | `nudge_text` | the output-diet nudge after a big tool result |
-| `block_text` | added to the hint when a message is blocked |
+| `strict_text` | added to the hint when a message is blocked |
 | `trim_marker` | the line put where Bash output was cut |
 | `handoff_latest_text` | the part of the handoff instruction about the latest copy |
 | `worker_start_text` | what the clean-worker is told when it starts |

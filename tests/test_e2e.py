@@ -109,7 +109,7 @@ if __name__ == '__main__':
 
 
 class Block(unittest.TestCase):
-    """on_hint=block through the real hook command, as Claude Code runs it."""
+    """on_hint=strict through the real hook command, as Claude Code runs it."""
     def setUp(self):
         sys.path.insert(0, os.path.join(ROOT, 'tests'))
         from test_cache_cliff import transcript
@@ -129,7 +129,7 @@ class Block(unittest.TestCase):
         self.assertIn('cache-cliff', o['systemMessage'])
 
     def test_block_then_resend_passes(self):
-        env = {'CACHE_CLIFF_ON_HINT': 'block'}
+        env = {'CACHE_CLIFF_ON_HINT': 'strict'}
         o = self.prompt(self.warm, 'next step', env)
         self.assertEqual(o['decision'], 'block')
         self.assertIn('Send it again', o['reason'])
@@ -137,12 +137,12 @@ class Block(unittest.TestCase):
         self.assertEqual(self.prompt(self.warm, 'next step', env), {})   # resend passes, no second hint
 
     def test_blocks_once_per_hint(self):
-        env = {'CACHE_CLIFF_ON_HINT': 'block'}
+        env = {'CACHE_CLIFF_ON_HINT': 'strict'}
         self.assertEqual(self.prompt(self.warm, 'first', env)['decision'], 'block')
         self.assertEqual(self.prompt(self.warm, 'something else', env), {})
 
     def test_cache_expired_only(self):
-        env = {'CACHE_CLIFF_ON_HINT': 'block', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired'}
+        env = {'CACHE_CLIFF_ON_HINT': 'strict', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired'}
         warm = self.prompt(self.warm, 'next step', env, sid='w')
         self.assertNotIn('decision', warm)                 # warm cache: only the reminder
         self.assertIn('cache-cliff', warm['systemMessage'])

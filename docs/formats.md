@@ -31,7 +31,7 @@ cache-cliff: the stats line was not shown because it is malformed: it has the un
 | Artifact | Formatter | Settings | Golden test | Runtime check | Validator |
 |---|---|---|---|---|---|
 | [Hint](#hint) | `fmt_hint` | `hint_*`, `cache_*_text`, `advice_*`, `estimate_error` | `Golden.test_hint_*` | `checked` | — |
-| [Block reason](#block-reason) | `main` → `checked` | `block_text` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
+| [Block reason](#block-reason) | `main` → `checked` | `strict_text` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
 | [Nudge](#nudge) | `fmt_nudge` | `nudge_text` | `Golden.test_nudge` | `checked`, one line | — |
 | [Output-diet rule](#output-diet-rule) | `diet_rule` | `diet_rule`, `worker_note` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
 | [Stats line](#stats-line) | `fmt_stats` | `stats_parts`, `stats_separator`, `stats_texts`, `time_format`, `time_zone`, `money_small_below`, `stats_in_reply_text` | `Golden.test_stats_line_*` | `checked`, one line | — |
@@ -71,10 +71,10 @@ Example:
 
 ## Block reason
 
-With `on_hint: block`, the reason is the hint followed by `block_text`:
+With `on_hint: strict`, the reason is the hint followed by `strict_text`:
 
 ```text
- Your message was not sent (setting on_hint=block). Send it again to continue in this session.
+ Your message was not sent (setting on_hint=strict). Send it again to continue in this session.
 ```
 
 ## Nudge
@@ -237,14 +237,14 @@ If the reply is not valid, the agent is kept running with `invalid_reply_text` (
 - On every load, each value from a file, plugin option or `CACHE_CLIFF_*` variable is checked by `config_problems`. It must be:
   - a known key;
   - the right type;
-  - one of the allowed values (`on_hint`, `block_on`, `show_to`, `surface`, `stats_in_reply`, `stats_style`, `project_handoff`, `worker_model_default`, `worker_model_min`, `worker_model_max`, and each item of `stats_parts`);
+  - one of the allowed values (`on_hint`, `strict_on`, `show_to`, `surface`, `stats_in_reply`, `stats_style`, `project_handoff`, `worker_model_default`, `worker_model_min`, `worker_model_max`, and each item of `stats_parts`);
   - not negative;
   - for `stats_texts`, only known keys.
 - An invalid value is ignored, and the default or the next source is kept.
 - Every problem is shown at session start (`config_error_text`) and in `/cache-cliff:settings`. For example:
 
 ```text
-cache-cliff: settings ignored: ~/.claude/cache-cliff.json: "on_hint" must be one of remind, block (got "stop")
+cache-cliff: settings ignored: ~/.claude/cache-cliff.json: "on_hint" must be one of remind, strict (got "stop")
 ```
 
 ## Log file line

@@ -47,7 +47,7 @@ Source: the session that ran it (session `33add8e2`), as reported to this one; n
 - The report came through the `SubagentHandback` tool (its `message` input), so `last_assistant_message` was empty at SubagentStop. The reply is now checked at PreToolUse of `SubagentHandback`.
 - The clean-worker context still had the git status snapshot and the MCP server instructions (including the user's own MCP servers).
 
-## Blocking (`on_hint: block`)
+## Strict mode (`on_hint: strict`)
 
 The setting uses the documented `UserPromptSubmit` decision:
 - `"block"` "rejects the prompt";
@@ -112,9 +112,9 @@ At the time of this report the synced plugin version did not have the stats line
 - **Method:** `scripts/dev/replay.py` (commit e6ba10d, `--unpriced drop`) replays `scripts/cache_cliff.py` over the author's 1,070 local Claude Code sessions (`~/.claude/projects/*/*.jsonl`, 2026-10-06 to 2026-12-14) with default settings. Hints are decided as `decide()` does (`min_context_tokens`, `min_saving_pct`, `remind_every_tokens`). At each hint, the replay assumes the user moved to a fresh session. Idle time is measured from the last model call. Calls a transcript repeats (same uuid or message id) are counted once.
 - **Counterfactual:** after the switch, later calls read `C − (S + H)` fewer cached tokens. The first call after the switch writes `S + H`. Output is the same on both sides. Each call is priced at the tier of its own prompt. With `on_hint: remind` (default) the hint turn runs in the old session on both sides, and the fresh side also pays one turn to write the handoff.
 - **Result, default settings (`on_hint: remind`):** 56 sessions with a hint, 69 hints. Following every hint saves $99.37 of $330.95, 30.0% of the spend after the first hint. 15 sessions cost more, $2.81 in total. Per session with at least $1 after the first hint (30): median −18.7%. Per hint, the next 10 calls (65 hints with calls after them): median $0; 13 saved, 24 saved nothing, 28 cost more, $6.42 in total.
-- **Result, `on_hint: block`:** 170 sessions, 244 hints. Saves $347.31 of $1,029.60, 33.7%. 17 sessions cost more, $3.24. Per session with at least $1 (125): median −29.8%. Per hint (235 with calls after them): median −26.9%. More hints here, because an expired cache counts only against staying.
+- **Result, `on_hint: strict`:** 170 sessions, 244 hints. Saves $347.31 of $1,029.60, 33.7%. 17 sessions cost more, $3.24. Per session with at least $1 (125): median −29.8%. Per hint (235 with calls after them): median −26.9%. More hints here, because an expired cache counts only against staying.
 - **By model (default settings),** saved / spend after the first hint: Sonnet 5.5 $74.18 / $243.38 (30.5%), Opus 5.5 $24.17 / $82.58 (29.3%), Haiku 5.5 $1.28 / $3.98 (32.3%), Fable 5.1 −$0.27 / $1.02.
-- **Unpriced calls:** 54 `<synthetic>` calls (Claude Code's own entries, no usage to price) in 42 sessions are dropped; the rest of their segments is kept. The earlier run skipped those segments whole ($344.51): 50 sessions with a hint, $77.95 of $265.29 (29.4%); block 156 sessions, 34.0%.
+- **Unpriced calls:** 54 `<synthetic>` calls (Claude Code's own entries, no usage to price) in 42 sessions are dropped; the rest of their segments is kept. The earlier run skipped those segments whole ($344.51): 50 sessions with a hint, $77.95 of $265.29 (29.4%); strict 156 sessions, 34.0%.
 - **Not counted:** 384 subagent transcripts (`*/<session>/subagents/*.jsonl`).
 - **Why so few sessions get a hint:** a large context alone is not a reason; the hint needs a fresh session to be at least `min_saving_pct` cheaper, which mostly happens after a pause longer than the cache TTL. By the largest context of any call (input + cache read + cache write, 1,075 transcript files):
 
@@ -187,13 +187,12 @@ Use these ratios to set the character thresholds per language. For example, `lon
 
 ## Hero image (2026-12-14)
 
-`assets/hero.webp` shows the replay above ([Savings replay](#savings-replay-2026-12-14-offline-no-model-calls), 1,070 of the author's real sessions, Anthropic list prices, default settings). The image shows only the first two points below; the rest is here. All numbers are estimates of "if the hint had been followed":
+`assets/hero.webp` shows the replay above ([Savings replay](#savings-replay-2026-12-14-offline-no-model-calls), 1,070 of the author's real sessions, Anthropic list prices): the best single session in each mode, among sessions with at least $1 after the first hint. All numbers are estimates of "if the hint had been followed":
 
-- **−30% spend after a hint, $99 saved:** $330.95 → $231.58 ($99.37) over the 56 sessions with a hint.
-- **One session: up to −50%, up to $18 saved:** $24.92 → $12.38 of the spend after the first hint (session 74e0d430, Sonnet 5.5, 3 hints), the maximum among the 30 sessions with at least $1 after the first hint. Next: −46.2% ($22.27 → $11.98, 46b276d2) and −44.8% ($40.45 → $22.32, 706aab3e, the most dollars, $18.13). All Sonnet 5.5.
-- **Median:** −18.7% over those 30 sessions (not on the image).
-- **15 of 56 cost a little more** (not on the image): $2.81 in total, against $99.37 saved. The largest in dollars is +$0.79 ($16.11 → $16.90, +4.9%, session 68b440a4); in percent, small sessions go higher (+143.8%, $0.19 → $0.47, f2ad92bd).
-- **Not on the image:** the README's block-mode example (session e16f3be5, Sonnet 5.5, 2026-10-06, its first hint, after 163 minutes idle: 875,810 tokens in context, a fresh session of 76,066 + 4,000). Real next 10 calls $4.64, fresh $0.91 (−80%); the plugin predicted $4.51 and $0.41. The session ran before Claude Code moved auto-compact to about 400K, so the README example uses a compaction point of 1,000,000.
+- **Up to −50% per session, normal mode (`on_hint: remind`):** $24.92 → $12.38 of the spend after the first hint (session 74e0d430, Sonnet 5.5, 3 hints), the maximum among 30 sessions. Next: −46.2% ($22.27 → $11.98, 46b276d2) and −44.8% ($40.45 → $22.32, 706aab3e, Sonnet 5.5, the most dollars, $18.13).
+- **Up to −81% per session, strict mode (`on_hint: strict`):** $2.19 → $0.42, −80.8% (session fc397a26, Sonnet 5.5, 1 hint), the maximum among 125 sessions. Next: −75.5% ($6.79 → $1.66, e16f3be5) and −69.3% ($3.53 → $1.08, 900162b8, Opus 5.5). The most dollars: $31.46 ($73.63 → $42.17, af57eabd, Opus 5.5).
+- **Not on the image:** in total, −30.0% after the first hint in normal mode ($99.37 of $330.95, 56 sessions) and −33.7% in strict mode ($347.31 of $1,029.60, 170 sessions); per-session median −18.7% (normal, 30 sessions with ≥ $1) and −29.8% (strict, 125); 15 of 56 sessions cost more in normal mode, $2.81 in total, the largest +$0.79 ($16.11 → $16.90, 68b440a4).
+- **README example (not on the image):** session e16f3be5, Sonnet 5.5, 2026-10-06, its first hint, after 163 minutes idle: 875,810 tokens in context, a fresh session of 76,066 + 4,000. Real next 10 calls $4.64, fresh $0.91 (−80%, strict mode); the plugin predicted $4.51 and $0.41. The session ran before Claude Code moved auto-compact to about 400K, so the README example uses a compaction point of 1,000,000.
 - **Earlier numbers:** −29% (50 sessions, `<synthetic>` segments skipped) replaced by −30%; −70%, −49% and $32.84 (1,033 sessions) came from a replay that measured idle time from the last transcript line and counted repeated calls twice.
 - **Compaction:** the replay splits each session at its real `compact_boundary` entries. A hint's saving stops at the next compaction, and hints start anew after it, as in the plugin. If the fresh session would have avoided that compaction, its cost stays on both sides, so the saving is understated there.
 - Not used: the cost of one step after the cache expired (up to 98×, measured) is the price of a miss, not a saving.

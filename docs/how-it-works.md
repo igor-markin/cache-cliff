@@ -14,7 +14,7 @@ The plugin uses eight hook events (`hooks/hooks.json`):
 | Hook | What cache-cliff does |
 |---|---|
 | `SessionStart` | Adds the output-diet rule to Claude's context; restarts the count after compact or clear |
-| `UserPromptSubmit` | Break-even hint: remind, or block (`on_hint`); in Projects, the stats line for the reply (`stats_in_reply`) |
+| `UserPromptSubmit` | Break-even hint: remind, or strict (`on_hint`); in Projects, the stats line for the reply (`stats_in_reply`) |
 | `PostToolUse` | Counts output; nudges after big output; trims big Bash output (`trim_big_output`); checks handoff and clean-worker files after each write |
 | `Stop` | Prints the stats line (`stats_line`); checks the `/cache-cliff:handoff` reply |
 | `PostCompact` | Restarts the estimate from the compaction summary (`compact_summary`) |
@@ -52,7 +52,7 @@ is on neither side; both count the N steps after it, and the fresh side also pay
 stay  = C · N·step · input(C) · price_multiplier / 1e6
 fresh = (C·step·input(C) + H·output(C) + (S + H) · (w + (N − 1)·step) · input(S + H)) · price_multiplier / 1e6
 
-on_hint: block (the prompt is stopped, you start fresh before this turn):
+on_hint: strict (the prompt is stopped, you start fresh before this turn):
 stay  = C · (first + (N − 1)·step) · input(C) · price_multiplier / 1e6
 fresh = (S + H) · (w + (N − 1)·step) · input(S + H) · price_multiplier / 1e6
 
@@ -60,7 +60,7 @@ hint  = C ≥ min_context_tokens  and  fresh < stay · (1 − min_saving_pct / 1
         and  (no earlier hint or C ≥ last + remind_every_tokens)
 ```
 
-`idle` is the time since the last model call of the main conversation. With `block_on: cache_expired` the block formula is used only when the cache expired, since only then is the prompt stopped. The stats line's `next` sums use the block formula: they answer "what if I start fresh before my next prompt".
+`idle` is the time since the last model call of the main conversation. With `strict_on: cache_expired` the strict formula is used only when the cache expired, since only then is the prompt stopped. The stats line's `next` sums use the block formula: they answer "what if I start fresh before my next prompt".
 
 - `N` = `steps_ahead`, `H` = `handoff_tokens`.
 - `input(x)` is the input price at the tier for a prompt of `x` tokens.
@@ -68,9 +68,9 @@ hint  = C ≥ min_context_tokens  and  fresh < stay · (1 − min_saving_pct / 1
 
 On a hint, `on_hint` decides what happens:
 - `remind`: show the hint, and the message goes on.
-- `block`: Claude Code rejects that message once, and resending the same message passes ([UserPromptSubmit decision control](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)).
+- `strict`: Claude Code rejects that message once, and resending the same message passes ([UserPromptSubmit decision control](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)).
 
-With `block_on: cache_expired`, it blocks only when `idle > ttl`.
+With `strict_on: cache_expired`, it blocks only when `idle > ttl`.
 
 ## Compaction point and window
 
