@@ -1,11 +1,16 @@
 {
   "hooks": {
     "UserPromptSubmit": [
-      {
-        "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py", "timeout": 10 }
-        ]
-      }
+      { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py prompt", "timeout": 10 } ] }
+    ],
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py tool", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py stop", "timeout": 5 } ] }
+    ],
+    "SessionStart": [
+      { "matcher": "compact|clear", "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py reset", "timeout": 5 } ] }
     ]
   }
 }

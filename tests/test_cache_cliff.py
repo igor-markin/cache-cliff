@@ -79,6 +79,36 @@ class Hook(unittest.TestCase):
         self.assertIsNone(cc.decide({'transcript_path': '/nope.jsonl'}, S, state={})[0])
 
 
+class Projects(unittest.TestCase):
+    ENV = {'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}
+
+    def test_detects_projects(self):
+        self.assertEqual(cc.surface(S, self.ENV), 'project')
+        self.assertEqual(cc.surface(S, {}), 'cli')
+        self.assertEqual(cc.surface(dict(S, surface='project'), {}), 'project')
+
+    def test_estimates_without_transcript_and_says_new_thread(self):
+        now = time.time()
+        st = {'chars': 900_000, 'prev_last': now - 60}     # ~300k tokens counted by the tool/stop hooks
+        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p'}, S, now=now, state=st, env=self.ENV)
+        self.assertIn('project est', line)
+        self.assertIn('C=360000', line)
+        self.assertIsNotNone(msg)
+        self.assertIn('new thread', msg)
+        self.assertNotIn('/compact', msg)
+        self.assertIn('estimated', msg)
+
+    def test_quiet_when_small(self):
+        st = {'chars': 30_000}
+        self.assertIsNone(cc.decide({'session_id': 'q'}, S, state=st, env=self.ENV)[0])
+
+    def test_cli_message_keeps_compact(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': path, 'session_id': 'r'}, S, now=now, state={}, env={})[0]
+        self.assertIn('/compact', msg)
+
+
 class Settings(unittest.TestCase):
     def test_env_and_plugin_options(self):
         s = cc.load_settings({'CLAUDE_PLUGIN_OPTION_STEPS_AHEAD': '25', 'CACHE_CLIFF_SHOW_TO': 'user',

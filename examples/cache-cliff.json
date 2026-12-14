@@ -6,7 +6,9 @@
   "cache_ttl_minutes": 0,
   "remind_every_tokens": 50000,
   "min_context_tokens": 30000,
-  "show_to": "both",
+  "show_to": "auto",
+  "surface": "auto",
+  "chars_per_token": 3.0,
   "default_model": "claude-opus-5-5",
   "log_file": "~/.claude/cache-cliff.log",
   "prices": {}

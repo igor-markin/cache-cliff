@@ -52,13 +52,25 @@
     "show_to": {
       "type": "string",
       "title": "Show the hint to",
-      "description": "user: a line in your terminal; model: context for Claude; both.",
+      "description": "user: a line in the UI; model: context for Claude, which tells you; both; auto: both in Claude Code, model in Claude Projects.",
       "options": [
+        "auto",
         "both",
         "user",
         "model"
       ],
-      "default": "both"
+      "default": "auto"
+    },
+    "surface": {
+      "type": "string",
+      "title": "Where you run",
+      "description": "auto: detect. cli: Claude Code / Desktop (/clear, /compact). project: Claude Projects threads (no /compact, continue in a new thread).",
+      "options": [
+        "auto",
+        "cli",
+        "project"
+      ],
+      "default": "auto"
     }
   },
   "icon": "./.claude-plugin/icon.png"

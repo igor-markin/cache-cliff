@@ -54,6 +54,16 @@ action, write a short handoff (done / left / key files), then /clear and paste i
 
 After an idle break it also tells you the cache has gone cold, because that turn re-writes the whole context anyway.
 
+## Where it works
+
+| Surface | How `C` is known | What the hint suggests |
+|---|---|---|
+| Claude Code (terminal, IDE) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
+| Claude Desktop (Code) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
+| Claude Projects threads and other hosted sessions without a transcript | estimated: the plugin counts characters of tool output, your prompts and Claude's replies (`chars_per_token`, default 3) | handoff, then continue in a **new thread** — there is no `/compact` there |
+
+The surface is detected automatically (`surface: auto`); after an automatic compaction the count restarts. In Projects the hint goes to Claude by default (`show_to: auto`), and Claude passes it on to you in its reply. Hooks run only where Claude Code runs; plain claude.ai chats without Claude Code do not run plugins.
+
 ## How it works
 
 On every prompt (`UserPromptSubmit`) the hook reads your session transcript and measures:
@@ -97,7 +107,9 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `cache_ttl_minutes` | `0` | `0` detects 5 vs 60 from usage |
 | `remind_every_tokens` | `50000` | hint again only after this much growth |
 | `min_context_tokens` | `30000` | stay quiet below this |
-| `show_to` | `both` | `user`, `model` or `both` |
+| `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
+| `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
+| `chars_per_token` | `3.0` | estimate only: lower it (≈2) for Cyrillic- or JSON-heavy sessions |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
 | `log_file` | — | one line per prompt, to calibrate your own numbers |
 | `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` |

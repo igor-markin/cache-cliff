@@ -13,6 +13,12 @@ This hook runs on every prompt (UserPromptSubmit), reads the session transcript,
 
 When `stay > fresh` it shows one hint (to you, to the model, or both). Pure Python, no dependencies,
 no network, never blocks a prompt. Settings: see DEFAULTS and README.md.
+
+Where there is no usable transcript (Claude Projects threads, some hosted sessions), C is estimated from
+the characters that entered the context, counted by the same script on PostToolUse, Stop and the prompt.
+In Projects there is no /clear or /compact, so the hint says to continue in a new thread instead.
+
+Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), reset (SessionStart).
 """
 import datetime, json, os, sys, time
 
@@ -34,13 +40,54 @@ DEFAULTS = {
     'cache_ttl_minutes': 0,     # 0 = detect from usage (1h writes seen -> 60, else 5)
     'remind_every_tokens': 50000,  # hint again only after the context grew this much since the last hint
     'min_context_tokens': 30000,   # never hint below this
-    'show_to': 'both',          # 'user' (systemMessage), 'model' (additionalContext) or 'both'
+    'show_to': 'auto',          # 'user' (systemMessage), 'model' (additionalContext), 'both'; auto = both, model in Projects
+    'surface': 'auto',          # 'cli' (/clear, /compact) or 'project' (new thread only); auto = detect
+    'chars_per_token': 3.0,     # estimate only (no transcript): characters per token of tool output and messages
     'default_model': 'claude-opus-5-5',
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     'prices': {},               # override or add models: {"model-id": [input, w5m, w1h, hit]}
 }
 
-STATE = os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff-state.json')
+STATE_DIR = os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff')
+UNMEASURED_S = {'cli': 30000, 'project': 60000}    # fresh-start context when nothing can be measured
+UNMEASURED_TTL = {'cli': 5, 'project': 60}
+
+
+def surface(s, env=os.environ):
+    if s.get('surface') in ('cli', 'project'): return s['surface']
+    if env.get('CLAUDE_CODE_ENTRYPOINT') == 'remote_projects' or env.get('CLAUDE_CODE_PROJECTS_SESSION') == '1':
+        return 'project'
+    return 'cli'
+
+
+def state_path(sid):
+    safe = ''.join(ch for ch in str(sid) if ch.isalnum() or ch in '-_')[:80] or 'default'
+    return os.path.join(STATE_DIR, safe + '.json')
+
+
+def load_state(sid):
+    try:
+        with open(state_path(sid), encoding='utf-8') as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def save_state(sid, st):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        p = state_path(sid)
+        with open(p + '.tmp', 'w', encoding='utf-8') as f: json.dump(st, f)
+        os.replace(p + '.tmp', p)
+    except OSError: pass
+
+
+def size(x):
+    if x is None: return 0
+    return len(x) if isinstance(x, str) else len(json.dumps(x, ensure_ascii=False))
+
+
+def tally(st, chars, now):
+    st['chars'] = int(st.get('chars') or 0) + int(chars)
+    st['last'] = now
 
 
 def load_settings(env=os.environ):
@@ -119,54 +166,83 @@ def costs(c, S, H, n, miss, ttl, pause_min, price):
     return stay * inp / 1e6, fresh * inp / 1e6     # USD
 
 
-def decide(ev, s, now=None, state=None):
-    """Returns (message or None, log line)."""
+def advice(where):
+    if where == 'project':
+        return ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
+                'and continue in a new thread with it. Short task left? Just finish here.')
+    return ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
+            'then /clear and paste it — or /compact. Short task left? Just finish here.')
+
+
+def decide(ev, s, now=None, state=None, env=os.environ):
+    """Returns (message or None, log line). `state` is this session's dict and is updated in place."""
     now = now or time.time()
+    st = state if state is not None else {}
+    where = surface(s, env)
     path = ev.get('transcript_path') or ''
-    if not path or not os.path.exists(path): return None, 'no transcript'
-    calls, last = read_usage(path)
-    if not calls: return None, 'no usage yet'
-    c, S, miss, ttl, model = measure(calls, s)
+    calls, last = (read_usage(path) if path and os.path.exists(path) else ([], None))
+    if calls:
+        c, S, miss, ttl, model = measure(calls, s)
+        est = False
+    else:   # no transcript usage: estimate from what this script counted
+        if not st.get('chars'): return None, 'no transcript, nothing counted yet'
+        S = s['fresh_start_tokens'] or UNMEASURED_S[where]
+        c = int(S + st['chars'] / (s['chars_per_token'] or 3.0))
+        miss = s['miss_rate'] or s['miss_rate_fallback']
+        ttl = s['cache_ttl_minutes'] or UNMEASURED_TTL[where]
+        model = s['default_model']
+        last, est = st.get('prev_last'), True
     pause = (now - (last or now)) / 60
     stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s))
-    sid = ev.get('session_id') or path
-    st = state if state is not None else {}
-    hinted = (st.get(sid) or {}).get('hinted_c')
+    hinted = st.get('hinted_c')
     if hinted is not None and c < hinted * 0.5: hinted = None      # compacted or cleared since
     go = c >= s['min_context_tokens'] and stay > fresh and (hinted is None or c >= hinted + s['remind_every_tokens'])
-    line = f'C={c} S={S} miss={miss:.3f} ttl={ttl} pause={pause:.0f}m model={model} stay=${stay:.2f} fresh=${fresh:.2f} hint={int(go)}'
+    line = (f'{where} {"est" if est else "measured"} C={c} S={S} miss={miss:.3f} ttl={ttl} pause={pause:.0f}m '
+            f'model={model} stay=${stay:.2f} fresh=${fresh:.2f} hint={int(go)}')
     if not go: return None, line
-    st[sid] = {'hinted_c': c, 'at': now}
+    st['hinted_c'], st['hinted_at'] = c, now
     cold = f'The cache expired ({int(pause)} min idle), so this turn re-writes it. ' if pause > ttl else ''
-    msg = (f'🧗 cache-cliff: {cold}This session re-reads ~{c // 1000}k tokens per step. '
+    how = 'estimated, no transcript here' if est else 'measured'
+    msg = (f'🧗 cache-cliff: {cold}This session re-reads ~{c // 1000}k tokens per step ({how}). '
            f'The next ~{s["steps_ahead"]} steps cost ~${stay:.2f} here vs ~${fresh:.2f} in a fresh session '
-           f'(list prices, {model}). If the task is long: finish the current action, write a short handoff '
-           '(done / left / key files), then /clear and paste it — or /compact. Short task left? Just finish here.')
+           f'(list prices, {model}). ' + advice(where))
     return msg, line
 
 
 def main():
     try:
+        mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
         ev = json.load(sys.stdin)
+        sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
+        st = load_state(sid)
+        now = time.time()
+        if mode == 'reset':                     # SessionStart after /compact or /clear: context is small again
+            save_state(sid, {'last': now})
+            return
+        if mode == 'tool':
+            tally(st, size(ev.get('tool_input')) + size(ev.get('tool_response')), now)
+            save_state(sid, st)
+            return
+        if mode == 'stop':
+            tally(st, size(ev.get('last_assistant_message')), now)
+            save_state(sid, st)
+            return
         s = load_settings()
-        try:
-            with open(STATE, encoding='utf-8') as f: state = json.load(f)
-        except (OSError, ValueError): state = {}
-        msg, line = decide(ev, s, state=state)
+        st['prev_last'] = st.get('last')
+        tally(st, size(ev.get('prompt')), now)
+        msg, line = decide(ev, s, now=now, state=st)
+        save_state(sid, st)
         if s.get('log_file'):
             try:
                 with open(os.path.expanduser(s['log_file']), 'a', encoding='utf-8') as f:
                     f.write(time.strftime('%Y-%m-%dT%H:%M:%SZ ', time.gmtime()) + line + '\n')
             except OSError: pass
         if not msg: return
-        try:
-            os.makedirs(os.path.dirname(STATE), exist_ok=True)
-            with open(STATE + '.tmp', 'w', encoding='utf-8') as f: json.dump(state, f)
-            os.replace(STATE + '.tmp', STATE)
-        except OSError: pass
+        show = s['show_to']
+        if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'
         out = {}
-        if s['show_to'] in ('user', 'both'): out['systemMessage'] = msg
-        if s['show_to'] in ('model', 'both'):
+        if show in ('user', 'both'): out['systemMessage'] = msg
+        if show in ('model', 'both'):
             out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': msg}
         print(json.dumps(out, ensure_ascii=False))
     except Exception:
