@@ -72,6 +72,7 @@ DEFAULTS = {
     'big_tool_output_chars': 10000,  # nudge after a single tool result above this many characters
     'diet_remind_chars': 100000,     # nudge again only after this many more characters came from tools
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
+    'echo_tools': ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'],  # their hook output echoes the file; Claude sees a short confirmation, so it is not counted or nudged
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
     'trim_big_output': True,    # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
                                 # its first and last long_output_chars/2 characters and the file path
@@ -1183,6 +1184,7 @@ def main():
             if trimmed is not None:                 # Claude sees the shortened output; count what it sees
                 ev = dict(ev, tool_response=trimmed)
             m_in, m_out = measure_size(ev.get('tool_input'), s), measure_size(ev.get('tool_response'), s)
+            if ev.get('tool_name') in (s.get('echo_tools') or []): m_out = (0, 0, 0)[:len(m_out)]   # Claude sees a short confirmation
             tally(st, tuple(a + b for a, b in zip(m_in, m_out)), now)
             nudge = None if trimmed is not None else diet_nudge(ev, st, s, m_out[0])   # text only, never images
             save_state(sid, st)

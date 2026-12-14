@@ -1,0 +1,239 @@
+# Formats
+
+Every output and file of cache-cliff has one fixed format. Each format below lists:
+- **Formatter**: the only function in `scripts/cache_cliff.py` that builds it.
+- **Settings**: the settings that hold its text; defaults are below.
+- **Golden test**: the test that asserts the exact default output.
+- **Runtime check**: what the code checks before emitting it.
+
+Common rules:
+- **Numbers:** thousands separator `,` (`286,884`).
+- **Money:** US dollars at Anthropic list prices, `$1,234.56`. Sums below `money_small_below` (0.01) show 4 decimals (`$0.0042`).
+- **Percentages:** whole (`72%`) in the stats and status lines, one decimal (`88.8%`) in the hint.
+- **Times:** local `HH:MM` in the stats line (`time_format`). ISO 8601 with the time zone in files (`2026-12-14T12:05:00+02:00`). UTC with `Z` in the log.
+- **Text templates:** `{name}` fields are filled in. A template with an unknown field falls back to the default text.
+
+The runtime check is `checked()`. An output is emitted only if:
+- it is a non-empty string;
+- it has no unfilled `{field}`;
+- where the format is one line, it is one line.
+
+Otherwise you see `format_error_text` instead, naming the setting to fix:
+
+```text
+cache-cliff: the stats line was not shown because it is malformed: it has the unfilled field {x}. Check the setting stats_texts.
+```
+
+`tests/test_formats.py` also has audit tests:
+- `Audit.test_no_text_built_outside_formatters` fails if any function other than the formatters, validators and file-name builders builds text with an f-string.
+- `Audit.test_emitted_strings_come_from_settings` fails if `main()` prints a literal string.
+
+| Artifact | Formatter | Settings | Golden test | Runtime check | Validator |
+|---|---|---|---|---|---|
+| [Hint](#hint) | `fmt_hint` | `hint_*`, `cache_*_text`, `advice_*`, `estimate_error` | `Golden.test_hint_*` | `checked` | — |
+| [Block reason](#block-reason) | `main` → `checked` | `block_text` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
+| [Nudge](#nudge) | `fmt_nudge` | `nudge_text` | `Golden.test_nudge` | `checked`, one line | — |
+| [Output-diet rule](#output-diet-rule) | `diet_rule` | `diet_rule`, `worker_note` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
+| [Stats line](#stats-line) | `fmt_stats` | `stats_parts`, `stats_separator`, `stats_texts`, `time_format`, `money_small_below` | `Golden.test_stats_line_*` | `checked`, one line | — |
+| [Status line](#status-line) | `fmt_status` | `stats_texts` (`status_*`), `stats_separator` | `Golden.test_status_line` | `checked`, one line | — |
+| [Trim marker](#trim-marker) | `fmt_trim_marker` | `trim_marker`, `trim_keep_chars` | `Golden.test_trim_marker`, `Texts.test_trim_keep_and_marker` | `checked`, one line | — |
+| [Handoff file](#handoff-file) | template + Claude | `handoff_*` | `StrictFiles.*` | — | `validate_doc` after every Write/Edit |
+| [clean-worker result file](#clean-worker-result-file) | template + the agent | `worker_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `validate_doc` after every Write/Edit |
+| [clean-worker reply](#clean-worker-reply) | the agent | `worker_reply_max_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `check_reply` at SubagentStop |
+| [Settings report](#settings-report) | `fmt_settings_report` | — | `Golden.test_settings_report_header_and_rows` | — | — |
+| [Settings file](#settings-file-cache-cliffjson) | you | — | `ConfigSchema.*` | — | `config_problems` on every load |
+| [Log file line](#log-file-line) | `fmt_log`, `fmt_log_line` | — (fixed, machine-readable) | `Golden.test_log_line` | — | — |
+| [State file](#state-file) | `save_state` | — (internal) | `Golden.test_state_file_is_json_object` | — | — |
+
+## Hint
+
+Shown at `UserPromptSubmit`: to you as `systemMessage`, to Claude as `additionalContext` (setting `show_to`).
+
+```text
+🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} handoff tokens (Anthropic list prices, {model}). {advice}
+```
+
+| Field | Source |
+|---|---|
+| `cold` | `hint_cold_text` when idle > TTL: `The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. ` |
+| `how` | `hint_measured_text`: `measured from this session, cache miss {miss}`. Or `hint_estimate_text`, followed by `hint_unsized_text` |
+| `share` | `hint_share_text`: `, {pct} of the {compact} tokens where Claude Code compacts ({source})` |
+| `warm` | `hint_warm_text`: ` Cache {cache}.`, where `{cache}` is `cache_warm_text` (`warm, {left} of {ttl} min left`) |
+| `advice` | `advice_cli` or `advice_project` |
+
+Example:
+
+```text
+🧗 cache-cliff: Each step re-reads 355,000 tokens (measured from this session, cache miss 0.5%, 88.8% of the 400,000 tokens where Claude Code compacts (auto)). Cache warm, 58 of 60 min left. Your next 10 steps (setting steps_ahead) cost $0.85 here vs $0.34 in a fresh session of 30,000 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). If the task is long: finish the current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. Short task left? Just finish here.
+```
+
+## Block reason
+
+With `on_hint: block`, the reason is the hint followed by `block_text`:
+
+```text
+ Your message was not sent (setting on_hint=block). Send it again to continue in this session.
+```
+
+## Nudge
+
+One line, added to Claude's context after a big tool result:
+
+```text
+cache-cliff: that Bash result was 32,000 characters and is now re-read on every step. Next time write long output to a file and read only what you need with the Grep tool (ripgrep) or rg; keep chat replies under 3000 characters with a file link for the rest.
+```
+
+Fields: `{tool}`, `{chars}`, `{search}`, `{long}`.
+
+## Output-diet rule
+
+Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, `{search}`), followed by `worker_note` (field `{work}`) when `work_dir` is set. See the golden test for the full default text.
+
+## Stats line
+
+One line after each reply, shown only to you (`systemMessage` of the Stop hook).
+
+```text
+{prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
+```
+
+- The parts and their order come from `stats_parts`; a part with no data is left out.
+- `sep` is `stats_separator` (` · `).
+- Pieces are in `stats_texts`:
+
+| Key | Default |
+|---|---|
+| `prefix` | `🧗 ` |
+| `context` | `{tokens} tokens` |
+| `compacts` | ` · compacts at {compact}{source}, {pct} used` |
+| `compacts_source` | ` ({source})`, left out when the source is the window |
+| `compact_off` | ` · window {compact}, {pct} used (auto-compact off)` |
+| `window` | ` · window {window}`, only when the window differs from the compaction point |
+| `cache_warm`, `cache_expired` | `cache warm until {until}`, `cache expired` |
+| `turn`, `session`, `unpriced` | `this turn {usd}`, `session {usd}`, ` (+{n} without a list price)` |
+| `subagents` | `subagents {n} ({kinds}) {usd}`, where kinds are `2 cache-cliff:clean-worker, 1 Explore` (most first) |
+| `next` | `next {steps}: {stay} here / {fresh} fresh` |
+
+Example:
+
+```text
+🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $1.20 · next 10: $4.10 here / $2.20 fresh
+```
+
+## Status line
+
+`cache_cliff.py statusline`: one line.
+
+```text
+{prefix}{status_context}{status_compacts}{window}{sep}{status_cache}{status_next | status_measuring}
+```
+
+Examples:
+
+```text
+🧗 286,884 / 400,000 until compaction (72%) · window 1,000,000 · cache expired · next 10: $0.85 here, $0.34 fresh
+🧗 286,884 / 400,000 until compaction (72%) · window 1,000,000 · cache warm, 58 of 60 min left · measuring (3/10 calls)
+🧗 cache-cliff: waiting for the first model call
+```
+
+## Trim marker
+
+For a Bash stream longer than `2 × keep`, where `keep` = `trim_keep_chars`, or `long_output_chars / 2` when that is 0, Claude sees:
+
+```text
+<first keep characters>
+[cache-cliff: 47,000 of 50,000 characters omitted. Full output: /path/s-1.txt. Read only the lines you need with the Grep tool (ripgrep) or rg.]
+<last keep characters>
+```
+
+The full output is saved as `<output_dir>/<session id>-<n>.txt`, with `--- stderr ---` between stdout and stderr.
+
+## Handoff file
+
+`/cache-cliff:handoff` creates a new file named by `handoff_file`:
+- the default is `handoff-YYYY-MM-DD-HHMM-<first 8 characters of the session id>.md` in `work_dir`;
+- an existing file is never reused: `-2`, `-3` and so on are added;
+- the file comes from [templates/handoff.md](../templates/handoff.md), and the plugin fills in the frontmatter with measured values: `created` (ISO 8601 with time zone), `session`, `project_dir`, `model`, `context_tokens`.
+
+Claude fills in the sections. After every Write or Edit of a file whose frontmatter has `cache_cliff_handoff:`, `validate_doc` checks the following:
+1. The frontmatter keys are exactly the template's, in order, and none is empty.
+2. The `#` headers are exactly the template's, in order: Goal, Done, Left, Key files, Commands, Decisions and constraints, Open questions, Next step. A `#` line inside a code block is not a header.
+3. No `<fill in` placeholder is left, and no section is empty; `none` is allowed.
+4. The `handoff_required` sections (Goal, Next step) are not `none`.
+5. Each `handoff_numbered` section (Left) is a numbered list starting with `1.`.
+6. Each `handoff_code` section (Commands) has ``` code blocks.
+7. Each `handoff_one_line` section (Next step) is exactly one line.
+8. The size is at most `handoff_tokens`, counted as characters ÷ `chars_per_token`.
+
+If the file is not valid, Claude gets `invalid_file_text`, which lists every problem, and fixes the file. After `validate_retries` attempts, you get `gave_up_text`. Once the file is valid, the plugin copies it to `handoff_latest` (`handoff-latest.md`).
+
+A full valid example: [handoff-example.md](handoff-example.md).
+
+## clean-worker result file
+
+When `cache-cliff:clean-worker` starts (`SubagentStart`), the plugin creates a new file from [templates/worker-result.md](../templates/worker-result.md):
+- it is named by `worker_file`, default `result-YYYY-MM-DD-HHMM-<agent id 8>.md`;
+- an existing file is never reused: `-2`, `-3` and so on are added;
+- the frontmatter is `cache_cliff_result`, `created`, `agent`, `session`, `project_dir`;
+- the headers are Task, Result, Sources, Open questions;
+- the agent is told the path (`worker_start_text`).
+
+The file is checked after every edit with the same rules as the handoff. `worker_required` (Task, Result) may not be `none`. There is no size limit: the file is where the long text belongs.
+
+## clean-worker reply
+
+```text
+File: <absolute path of the result file>
+<1 to worker_reply_max_lines lines, at most worker_reply_max_chars characters in total>
+```
+
+`check_reply` runs at `SubagentStop`. It checks:
+- the `File:` line;
+- that the path is absolute, exists and is the file the plugin created;
+- that the file is valid;
+- the summary limits.
+
+If the reply is not valid, the agent is kept running with `invalid_reply_text` (SubagentStop `decision: block`). After `validate_retries` attempts, you get `gave_up_text`.
+
+## Settings report
+
+`/cache-cliff:settings` runs `cache_cliff.py settings`. The output is:
+- a line on precedence;
+- a blank line;
+- a table `| Setting | Value | Source |` with one row per setting, in the order of `DEFAULTS`, with values as JSON cut to 80 characters;
+- then, if any, `**Ignored, not valid:**` and one line per problem.
+
+## Settings file (`cache-cliff.json`)
+
+- A JSON object; see [schemas/cache-cliff.schema.json](../schemas/cache-cliff.schema.json).
+- The schema is generated from `DEFAULTS` by `cache_cliff.py schema`; a test keeps them equal.
+- On every load, each value from a file, plugin option or `CACHE_CLIFF_*` variable is checked by `config_problems`. It must be:
+  - a known key;
+  - the right type;
+  - one of the allowed values (`on_hint`, `block_on`, `show_to`, `surface`, `stats_parts`);
+  - not negative;
+  - for `stats_texts`, only known keys.
+- An invalid value is ignored, and the default or the next source is kept.
+- Every problem is shown at session start (`config_error_text`) and in `/cache-cliff:settings`. For example:
+
+```text
+cache-cliff: settings ignored: ~/.claude/cache-cliff.json: "on_hint" must be one of remind, block (got "stop")
+```
+
+## Log file line
+
+With `log_file` set, there is one line per prompt. The format is fixed so the line can be parsed:
+
+```text
+2026-12-14T09:20:00Z cli measured C=355000 S=30000 miss=0.005 ttl=60 pause=2m model=claude-opus-5-5 stay=$0.8500 fresh=$0.3400 unsized=0 hint=1
+```
+
+Skipped prompts:
+- `<surface> measured C=<n> waiting for <need> calls to measure miss (have <n>)`;
+- `<surface> no transcript; estimate off`;
+- `<surface> no transcript; estimate needs chars_per_token`;
+- `<surface> no transcript, nothing counted yet`.
+
+## State file
+
+`<state_dir>/<session id>.json` is a JSON object, written atomically through a `.tmp` file. It is internal: its keys may change between versions.

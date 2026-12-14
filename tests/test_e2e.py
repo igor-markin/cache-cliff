@@ -149,3 +149,13 @@ class Block(unittest.TestCase):
         cold = self.prompt(self.cold, 'next step', env, sid='c')
         self.assertEqual(cold['decision'], 'block')
         self.assertIn('cache expired', cold['reason'])
+
+
+class EchoTools(unittest.TestCase):
+    def test_write_echo_is_not_counted_or_nudged(self):
+        home = tempfile.mkdtemp()
+        big = 'x' * 50_000
+        p, _ = run('PostToolUse', {'session_id': 'e1', 'hook_event_name': 'PostToolUse', 'tool_name': 'Write',
+                                   'tool_input': {'file_path': os.path.join(home, 'a.txt'), 'content': 'short'},
+                                   'tool_response': {'type': 'create', 'content': big}}, home)
+        self.assertEqual(p.stdout.strip(), '')

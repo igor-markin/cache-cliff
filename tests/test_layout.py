@@ -51,3 +51,11 @@ class Skills(unittest.TestCase):
                              capture_output=True, text=True, stdin=subprocess.DEVNULL,
                              env=dict(os.environ, HOME=d, CLAUDE_PROJECT_DIR=d)).stdout
         self.assertIn('handoff-latest.md', out)
+
+
+class ReadmeSettings(unittest.TestCase):
+    def test_every_setting_is_in_the_readme(self):
+        import sys; sys.path.insert(0, os.path.join(ROOT, 'scripts')); import cache_cliff as cc
+        with open(os.path.join(ROOT, 'README.md')) as f: r = f.read()
+        sec = r[r.index('## Settings'):r.index('## FAQ')]
+        self.assertEqual([k for k in cc.DEFAULTS if f'`{k}`' not in sec], [])

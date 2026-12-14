@@ -87,6 +87,18 @@
       "type": "string",
       "default": "the Grep tool (ripgrep) or rg"
     },
+    "echo_tools": {
+      "type": "array",
+      "default": [
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
     "diet_ignore_tools": {
       "type": "array",
       "default": [],
