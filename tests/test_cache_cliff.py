@@ -628,3 +628,23 @@ class ConfigSchema(unittest.TestCase):
         with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f: f.write('{"a": ')
         cc.load_settings({'HOME': home, 'CLAUDE_PROJECT_DIR': home})
         self.assertTrue(cc.CONFIG_ERRORS[0].startswith('~/.claude/cache-cliff.json: not valid JSON ('))
+
+
+class Handback(unittest.TestCase):
+    def test_report_through_subagent_handback_is_checked(self):
+        d = tempfile.mkdtemp()
+        s, st = dict(S, work_dir=d), {}
+        cc.worker_start({'agent_id': 'h1', 'session_id': 's', 'cwd': d}, s, st)
+        path = st['workers']['h1']
+        with open(path) as f: t = f.read()
+        t = re.sub(r'<fill in[^>]*>', 'none', t).replace('# Task\n\nnone', '# Task\n\nX.').replace('# Result\n\nnone', '# Result\n\nY.')
+        with open(path, 'w') as f: f.write(t)
+        ev = lambda m: {'agent_type': 'cache-cliff:clean-worker', 'agent_id': 'h1', 'tool_name': 'SubagentHandback', 'tool_input': {'message': m}}
+        out = cc.check_handback(ev('Done, see the file.'), s, st)
+        self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
+        self.assertIn('first line must be exactly', out['hookSpecificOutput']['permissionDecisionReason'])
+        self.assertIsNone(cc.hook_output_problems('PreToolUse', out))
+        self.assertIsNone(cc.check_handback(ev(f'File: {path}\nY.'), s, st))
+        self.assertIsNone(cc.check_worker_stop({'agent_id': 'h1', 'last_assistant_message': ''}, s, st))   # already checked
+        self.assertIsNone(cc.check_handback(dict(ev('bad'), agent_type='Explore'), s, {}))                    # other agents untouched
+

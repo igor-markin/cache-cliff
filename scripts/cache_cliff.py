@@ -825,9 +825,32 @@ def check_written(ev, s, st):
                                                          problems='; '.join(bad)), 'gave_up_text')}
 
 
-def check_worker_stop(ev, s, st):
-    """SubagentStop of the clean-worker: (output dict or None)."""
+WORKER = 'cache-cliff:clean-worker'
+
+
+def check_handback(ev, s, st):
+    """PreToolUse on SubagentHandback inside the clean-worker: the report is tool_input.message (hooks reference,
+    SubagentStop: "The report is that call's `message` input"). Denied with the list of problems until it matches."""
+    if ev.get('agent_type') != WORKER or ev.get('tool_name') != 'SubagentHandback': return None
     aid = ev.get('agent_id') or 'agent'
+    bad = check_reply((ev.get('tool_input') or {}).get('message'), s, (st.get('workers') or {}).get(aid))
+    if not bad:
+        st.setdefault('handback', {})[aid] = True
+        return None
+    if retry(st, 'reply-' + aid, s):
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                       'permissionDecisionReason': checked(s, 'reply check', text(
+                                           s, 'invalid_reply_text', problems='; '.join(bad)), 'invalid_reply_text')}}
+    st.setdefault('handback', {})[aid] = True
+    return {'systemMessage': checked(s, 'reply check', text(s, 'gave_up_text', what='the clean-worker reply',
+                                                          n=s.get('validate_retries'), problems='; '.join(bad)), 'gave_up_text')}
+
+
+def check_worker_stop(ev, s, st):
+    """SubagentStop of the clean-worker: (output dict or None). With SubagentHandback the report was already
+    checked at PreToolUse, and last_assistant_message is only closing text."""
+    aid = ev.get('agent_id') or 'agent'
+    if (st.get('handback') or {}).get(aid): return None
     bad = check_reply(ev.get('last_assistant_message'), s, (st.get('workers') or {}).get(aid))
     if not bad: return None
     if retry(st, 'reply-' + aid, s):
@@ -868,6 +891,7 @@ HOOK_FIELDS = {   # what each hook may return, per https://code.claude.com/docs/
     'UserPromptSubmit': {'additionalContext'},
     'PostToolUse': {'additionalContext', 'updatedToolOutput'},
     'SubagentStart': {'additionalContext'},
+    'PreToolUse': {'permissionDecision', 'permissionDecisionReason'},
     'Stop': set(),
     'SubagentStop': set(),
 }
@@ -891,6 +915,9 @@ def hook_output_problems(event, out):
         if extra: return 'hookSpecificOutput fields not allowed for ' + event + ': ' + ', '.join(sorted(extra))
         if 'additionalContext' in h and not (isinstance(h['additionalContext'], str) and h['additionalContext'].strip()):
             return 'additionalContext must be non-empty text'
+        if 'permissionDecision' in h and (h['permissionDecision'] not in ('allow', 'deny', 'ask')
+                                          or not str(h.get('permissionDecisionReason') or '').strip()):
+            return 'permissionDecision must be allow, deny or ask, with a permissionDecisionReason'
         u = h.get('updatedToolOutput')
         if u is not None and not (isinstance(u, dict) and isinstance(u.get('stdout'), str) and isinstance(u.get('stderr'), str)):
             return 'updatedToolOutput must keep the Bash shape (stdout and stderr text)'
@@ -1207,6 +1234,12 @@ def main():
             ctx_ = worker_start(ev, s, st, now)
             save_state(sid, st)
             emit('SubagentStart', {'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}}, s)
+            return
+        if mode == 'handback':                  # PreToolUse, matcher SubagentHandback
+            s = load_settings()
+            out = check_handback(ev, s, st)
+            save_state(sid, st)
+            if out: emit('PreToolUse', out, s)
             return
         if mode == 'worker-stop':               # SubagentStop, matcher ^cache-cliff:clean-worker$
             s = load_settings()
