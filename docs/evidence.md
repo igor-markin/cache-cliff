@@ -1,0 +1,68 @@
+# Evidence: measurements and live checks
+
+Every number cache-cliff uses has one of three sources:
+- an Anthropic document, linked and quoted;
+- a measurement from your own session's transcript;
+- a setting you chose.
+
+This page records the checks behind the features. All runs were on macOS with Claude Code, Haiku 5.5 (`claude-haiku-5-5`) and Anthropic list prices. The installed copy of the plugin was disabled during each run and re-enabled after. Anything not checked is marked **not verified**.
+
+## Image tokens (14.12.2026)
+
+- **Rule:** `⌈w/28⌉ × ⌈h/28⌉` visual tokens after the reference resize ([vision docs](https://platform.claude.com/docs/en/build-with-claude/vision)).
+- **Run:** `claude -p '<read .claude-plugin/icon.png once>' --model claude-haiku-5-5 --allowedTools Read --strict-mcp-config --settings '{"disableAllHooks":true}'`. Each run read one PNG: 1024×1024 or 28×28.
+- **Measure:** the growth in context between the call before Read and the call after it, minus the model's own output before Read. A 1024×1024 PNG gave 1,450 tokens; a 28×28 PNG gave 82. The difference is **1,368** = 37 × 37 − 1 × 1, an exact match. The tool-result wrapper is 81 tokens.
+- **Cost:** $0.0058.
+- Runs with MCP servers or hooks on were noisy, by thousands of tokens: Claude Code inserts server and hook messages between calls.
+
+## Output trimming (`trim_big_output`)
+
+The setting uses PostToolUse `updatedToolOutput`, which "Replaces the tool's output with the provided value before it is sent to Claude" ([hooks](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)).
+
+| Date | Command | Result | Cost |
+|---|---|---|---|
+| 14.12 | `seq 1 20000` (106 KB) | Claude Code had already saved the output itself (`persistedOutputPath`). The hook received only 30,000 characters, so its own copy was incomplete. Fixed: such results are now left alone. Per [output limits](https://code.claude.com/docs/en/tools-reference#output-limits), past ~30,000 characters Claude gets "the path of a file saved to the session directory… plus a preview of up to 2,000 characters" | $0.0141 (with the clean-worker check) |
+| 14.12 | `seq 1 4000` (18,892 characters) | Claude saw the head, the tail and `[cache-cliff: 15,892 of 18,892 characters omitted. Full output: …]`. The saved file was complete | $0.0057 |
+
+## clean-worker agent (14.12)
+
+- **Task:** "Write the integers from 1 to 50…".
+- **Result:** Claude started `cache-cliff:clean-worker`. The agent's reply was two lines: `File: /tmp/cclive/work/integers_1_to_50.txt` and a one-line summary. The file had 50 lines. The subagent's meta file records `agentType: cache-cliff:clean-worker`.
+- **Cost:** included in the $0.0141 above.
+- `omitClaudeMd: true` was added after this run. Its effect is **not verified**.
+
+## Blocking (`on_hint: block`)
+
+The setting uses the documented `UserPromptSubmit` decision:
+- `"block"` "rejects the prompt";
+- `reason` is "Shown to the user… Not added to context";
+- "the block message shown to the user ends with `Original prompt:` and the submitted prompt" ([hooks](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)).
+
+Covered by end-to-end tests of the real hook command. Behaviour in a live interactive session: **not verified**.
+
+## Stats line
+
+- It is the Stop hook's `systemMessage`: "Warning message shown to the user" ([hooks](https://code.claude.com/docs/en/hooks#json-output)).
+- It was computed offline on a real transcript. Seen in a live interactive session: **not verified**. `claude -p` does not print it.
+- Shown in cloud sessions or project threads: **not verified**.
+
+## Compaction point
+
+- **Claude Code 2.1.334:** "Changed auto-compact's per-model auto setting to near 400K on most current 1M models" ([changelog](https://code.claude.com/docs/en/changelog)).
+- "On `auto` at 400K, compaction runs at about 367K tokens" ([model config](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)).
+- The docs also say a session may run past 400K "in some cases". The plugin cannot see that: **not verified**.
+- Project threads "don't use the size saved to your account" (same page).
+
+## Savings replay (14.12, offline, no model calls)
+
+- **Method:** `scripts/cache_cliff.py` (this branch) was replayed over the author's 1,026 local Claude Code sessions with default settings. At each hint, the replay assumes the user moved to a fresh session.
+- **Counterfactual:** after the switch, later calls read `C − (S + H)` fewer cached tokens. The first call after the switch writes `S + H`. Output is the same on both sides. Each call is priced at the tier of its own prompt.
+- **Result:** following every hint saves $199.64:
+  - 23.1% of the spend after the first hint;
+  - 3.8% of all spend.
+- **By model,** as a share of the spend after the first hint: Opus 5.5 20.8%, Sonnet 5.5 26.6%, Haiku 5.5 53.8%, Fable 5.2 0.7%.
+- **Caveat:** this models "if the hint had been followed". A fresh session may need a different number of steps.
+
+## Languages
+
+All money and token figures come from the token counts Anthropic returns for each call, so they are exact in any language. The output-diet thresholds are in characters, like Claude Code's own output limits. A per-language characters-per-token ratio was not measured: **not verified**.

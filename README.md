@@ -163,6 +163,11 @@ Checked against Anthropic's own numbers in `tests/test_cache_cliff.py`: the docs
 
 Measured on a real session (14.12): a 2940×1714 screenshot reached the model as 2520×1469, exactly what the reference resize gives, and the context grew by 4,974 tokens: 4,770 for the image by the rule plus the tool-result wrapper.
 
+## Evidence
+
+- [docs/evidence.md](docs/evidence.md): measurements and live checks, with date, model, command and cost.
+- [docs/subagents.md](docs/subagents.md): what subagents inherit on each surface, and the built-in agents, with doc quotes.
+
 ## Settings
 
 Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cache-cliff.json` or `<project>/.claude/cache-cliff.json` ([example](examples/cache-cliff.json)). `CACHE_CLIFF_<KEY>` environment variables override everything.
