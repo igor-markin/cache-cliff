@@ -55,10 +55,13 @@ The hint also shows how much of the model's context window the session uses and 
 **After every reply** you get one line (setting `stats_line`, on by default):
 
 ```text
-🧗 256,703 / 1,000,000 tokens (26%) · cache warm until 13:04 · this turn $3.09 · session $41.85 · next 10: $0.68 here / $1.37 fresh
+🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $0.21 · next 10: $0.76 here / $1.37 fresh
 ```
 
-It is the Stop hook's `systemMessage`, "shown to the user" ([hooks reference](https://code.claude.com/docs/en/hooks#json-output)); Claude never sees it, so it costs no tokens. Costs are computed from each call's own usage in the transcript at list prices, main conversation only (subagents run in their own transcripts). A plugin cannot edit Claude's reply itself.
+**Only you see this line. Claude does not, and it costs no tokens.** It is the Stop hook's `systemMessage`, documented as "Warning message shown to the user" ([hooks reference](https://code.claude.com/docs/en/hooks#json-output)); it is not added to Claude's context. A plugin cannot edit Claude's reply itself, so the line comes right after it.
+
+- **Costs** come from each model call's own usage in the transcript at Anthropic list prices: this turn, the whole session, and every subagent the session ran (by type, from `<session>/subagents/`). Calls of a model without a list price are counted and named, not guessed.
+- **Context** is shown against the point where Claude Code compacts and against the model's window. Since Claude Code 2.1.334 the default is "auto-compact's per-model auto setting to near 400K on most current 1M models" ([changelog](https://code.claude.com/docs/en/changelog)); "On `auto` at 400K, compaction runs at about 367K tokens" ([model config](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)). cache-cliff reads what you configured, in this order: its own `compact_window`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_DISABLE_1M_CONTEXT` (200K), `DISABLE_AUTO_COMPACT` / `autoCompactEnabled: false` (window only), then `modelSettings.<model>.autoCompactWindow` and `autoCompactWindow` in `.claude/settings.local.json`, `.claude/settings.json` and `~/.claude/settings.json` (where `/autocompact` saves). A size saved only to your claude.ai account (cloud sessions) is not visible to the plugin: set `compact_window` there. The docs also say sessions on `auto` may run past 400K "in some cases"; the plugin cannot see that.
 
 **Status line.** The same numbers can stay on screen all the time. Claude Code plugins cannot set the status line themselves, so add it to `~/.claude/settings.json`:
 
@@ -92,7 +95,19 @@ Note: Claude's own words cost about the same in a file as in the chat; the savin
 ## Keep long results out of the context
 
 - **Save big Bash output to a file** (`trim_big_output: true`, off by default). A Bash result above `big_tool_output_chars` is saved whole to a file in `output_dir`. Claude sees its first and last `long_output_chars / 2` characters and the file path, and reads more with ripgrep when it needs to. This uses the documented `PostToolUse` `updatedToolOutput` ([hooks reference](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)). The command still runs exactly as Claude wrote it; only what Claude sees is shortened. Only Bash, because its output shape is documented. Above about 30,000 characters Claude Code already saves the whole output to a file and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)); cache-cliff leaves those results alone, so in practice it covers results between `big_tool_output_chars` and that limit.
-- **Clean worker agent** `cache-cliff:clean-worker`. For a self-contained task with a long result: research, a review, an analysis, a generated document. It starts with no conversation history (subagents run "in its own context window"), writes the full result to a file in `work_dir` and returns only the path and a short summary. Give it the whole task in one message. Plugin subagents load in Claude Code; claude.ai chat ignores plugin agents and hooks except in the unified Claude experience ([component support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)).
+- **Clean worker agent** `cache-cliff:clean-worker`. For a self-contained task with a long result: research, a review, an analysis, a generated document. It starts with no conversation history (subagents run "in its own context window"), writes the full result to a file in `work_dir` and returns only the path and a short summary. Give it the whole task in one message. It sets `omitClaudeMd: true`, so it starts without your CLAUDE.md files; per the [subagent docs](https://code.claude.com/docs/en/sub-agents#what-loads-at-startup) it still gets its own system prompt plus environment details, the task message, managed policy CLAUDE.md, a git status snapshot when in a repository, and (if it can message) the roster of named agents. It never gets your conversation, output style or the skills you used. Plugin subagents load in Claude Code; claude.ai chat ignores plugin agents and hooks except in the unified Claude experience ([component support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)).
+
+## Where to configure
+
+Every setting has the same name everywhere. Precedence: `CACHE_CLIFF_*` environment variables, then plugin options, then `<project>/.claude/cache-cliff.json`, then `~/.claude/cache-cliff.json`.
+
+| Where you run Claude | How to change settings | Status |
+|---|---|---|
+| Claude Code in a terminal or IDE | `/plugin configure cache-cliff@cache-cliff`, or a `cache-cliff.json` file, or `CACHE_CLIFF_*` variables | checked |
+| Claude Desktop, Code tab | Same files as the terminal: the Code tab reads `~/.claude`. Plugin options from Desktop's own plugin page: not checked | files checked |
+| Cloud sessions and Claude project threads | Plugins come from your claude.ai account ("enable them for your claude.ai account at claude.ai/customize/plugins, and the cloud threads that Claude starts load them", [projects docs](https://code.claude.com/docs/en/claude-projects#get-skills-plugins-connectors-and-tools-into-threads)). A repository's `.claude/settings.json` `env` is "Not applied" there: set `CACHE_CLIFF_*` variables in the cloud environment, or commit `.claude/cache-cliff.json` to the repository | not checked |
+| A project thread run on your computer (Remote Control) | Uses your machine's setup, like the terminal | checked |
+| claude.ai chat | Plugin hooks and agents are "Ignored, except in a conversation with the unified Claude experience" ([component support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)) | — |
 
 ## How it works
 
@@ -172,6 +187,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `trim_big_output` | `false` | Bash only: save a result above `big_tool_output_chars` to a file, Claude sees its start, end and path |
 | `output_dir` | `` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
 | `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |
+| `compact_window` | `0` | where Claude Code compacts; `0` = read from your Claude Code settings and env, default `auto` = 400,000 on 1M models |
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
 | `stats_line` | `true` | after each reply: context vs window, cache expiry time, this turn's and the session's cost, next-steps sums |
 | `output_prices` | `{}` | add or override output prices, `{"model-id": usd}` or tiers |
@@ -197,6 +213,8 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 **I'm on a subscription, not the API.** List prices are still the best public proxy for how fast you burn your usage limits. Treat the dollars as a relative measure.
 
 **Why not just `/compact`?** Compaction is often the right move, and the hint offers it. A handoff plus `/clear` gives you a smaller, cleaner start when the task changes direction.
+
+**Do Russian, Hebrew and English cost differently?** Yes: the same text takes a different number of tokens. All money and token figures come from the token counts Anthropic reports for each call, so they are exact in any language. The output-diet thresholds (`long_output_chars`, `big_tool_output_chars`, `diet_remind_chars`) are in characters, like Claude Code's own output limits; lower them if you mostly work in a language that takes more tokens per character.
 
 **Is my data sent anywhere?** No. See [SECURITY.md](SECURITY.md).
 

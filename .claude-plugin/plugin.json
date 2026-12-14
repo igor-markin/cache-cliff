@@ -155,6 +155,12 @@
       "title": "Stats line after each reply",
       "description": "One line after each reply: context vs window, when the cache expires, this turn's and the session's cost at list prices, and the next-steps sums.",
       "default": true
+    },
+    "compact_window": {
+      "type": "number",
+      "title": "Compaction point (tokens)",
+      "description": "0 = read from your Claude Code settings and environment; default auto = 400,000 on 1M models. Set it in cloud sessions, where a size saved to your claude.ai account is not visible.",
+      "default": 0
     }
   },
   "icon": "./.claude-plugin/icon.png"

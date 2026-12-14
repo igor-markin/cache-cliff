@@ -23,6 +23,7 @@ def transcript(calls, compact_at=None):
 
 
 S = dict(cc.DEFAULTS)
+CLEAN = {'HOME': tempfile.mkdtemp(), 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp()}   # no real settings files
 
 
 class Formula(unittest.TestCase):
@@ -274,7 +275,7 @@ class ContextAndTrim(unittest.TestCase):
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': path}, S, now=now, state={})[0]
-        self.assertIn('35.5% of the 1,000,000-token context window', msg)
+        self.assertIn('88.8% of the 400,000 tokens where Claude Code compacts (auto)', msg)
         self.assertIn('Cache warm, 58 of 60 min left.', msg)
         cold = transcript([(now - 7200 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': cold}, S, now=now, state={})[0]
@@ -284,8 +285,9 @@ class ContextAndTrim(unittest.TestCase):
     def test_statusline(self):
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
-        line = cc.statusline({'transcript_path': path, 'context_window': {'context_window_size': 1_000_000}}, S)
-        self.assertTrue(line.startswith('🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $'))
+        line = cc.statusline({'transcript_path': path, 'context_window': {'context_window_size': 1_000_000}},
+                             dict(S, compact_window=400_000))
+        self.assertTrue(line.startswith('🧗 355,000 / 400,000 until compaction (89%) · window 1,000,000 · cache warm, 58 of 60 min left · next 10: $'), line)
         self.assertIn('waiting', cc.statusline({}, S))
 
     def bash(self, out, err=''):
@@ -342,8 +344,8 @@ class StatsLine(unittest.TestCase):
         now = time.time()
         calls = [(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)]
         path = transcript(calls)
-        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now)
-        self.assertTrue(line.startswith('🧗 355,000 / 1,000,000 tokens (36%) · cache warm until '))
+        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now, env=CLEAN)
+        self.assertTrue(line.startswith('🧗 355,000 tokens · compacts at 400,000 (auto), 89% used · window 1,000,000 · cache warm until '), line)
         self.assertIn(' · this turn $', line)
         self.assertIn(' · session $', line)
         self.assertIn(' · next 10: $', line)
@@ -355,7 +357,7 @@ class StatsLine(unittest.TestCase):
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         every = cc.all_calls(path)
         want = sum(cc.call_cost(m, u, S) for at, m, u in every if at >= now - 90)
-        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now)
+        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now, env=CLEAN)
         self.assertIn(f'this turn {cc.money(want)}', line)
 
     def test_session_counts_every_compaction_segment(self):
@@ -363,3 +365,61 @@ class StatsLine(unittest.TestCase):
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)], compact_at=7)
         self.assertEqual(len(cc.all_calls(path)), 14)
         self.assertEqual(len(cc.read_usage(path)[0]), 7)
+
+
+class CompactWindow(unittest.TestCase):
+    def env(self, user=None, project=None, **e):
+        home, proj = tempfile.mkdtemp(), tempfile.mkdtemp()
+        for root, data in ((home, user), (proj, project)):
+            if data is not None:
+                os.makedirs(os.path.join(root, '.claude'))
+                with open(os.path.join(root, '.claude', 'settings.json'), 'w') as f: json.dump(data, f)
+        return dict(e, HOME=home, CLAUDE_PROJECT_DIR=proj)
+
+    def test_auto_is_400k_on_1m_models(self):
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, self.env()), (400_000, 'auto'))
+
+    def test_env_wins(self):
+        e = self.env(user={'autoCompactWindow': 600000}, CLAUDE_CODE_AUTO_COMPACT_WINDOW='1M')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'))
+
+    def test_model_setting_over_top_level_and_project_over_user(self):
+        e = self.env(user={'autoCompactWindow': 300000},
+                     project={'autoCompactWindow': 250000, 'modelSettings': {'claude-opus-5-5': {'autoCompactWindow': 700000}}})
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (700_000, 'autoCompactWindow'))
+        self.assertEqual(cc.compact_window('claude-sonnet-5-5', S, e), (250_000, 'autoCompactWindow'))
+
+    def test_disable_1m_and_cap_and_override(self):
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, self.env(CLAUDE_CODE_DISABLE_1M_CONTEXT='1')),
+                         (200_000, 'CLAUDE_CODE_DISABLE_1M_CONTEXT'))
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, self.env(CLAUDE_CODE_AUTO_COMPACT_WINDOW='5M'))[0], 1_000_000)
+        self.assertEqual(cc.compact_window('claude-opus-5-5', dict(S, compact_window=300000), self.env()),
+                         (300_000, 'your setting'))
+        self.assertEqual(cc.compact_window('claude-unknown', S, self.env()), (0, ''))
+
+
+class Subagents(unittest.TestCase):
+    def test_counts_types_and_cost(self):
+        now = time.time()
+        main = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        sub = main[:-len('.jsonl')] + '/subagents'
+        os.makedirs(sub)
+        for i, kind in enumerate(['cache-cliff:clean-worker', 'cache-cliff:clean-worker', 'Explore']):
+            u = {'input_tokens': 1000, 'output_tokens': 100}
+            with open(f'{sub}/agent-{i}.jsonl', 'w') as f:
+                f.write(json.dumps({'type': 'assistant', 'isSidechain': True, 'timestamp': iso(now - 50),
+                                    'message': {'id': f's{i}', 'model': 'claude-haiku-5-5', 'usage': u}}) + '\n')
+            with open(f'{sub}/agent-{i}.meta.json', 'w') as f: json.dump({'agentType': kind}, f)
+        runs = cc.subagents(main, S)
+        self.assertEqual(sorted(r[0] for r in runs), ['Explore', 'cache-cliff:clean-worker', 'cache-cliff:clean-worker'])
+        one = cc.call_cost('claude-haiku-5-5', {'input_tokens': 1000, 'output_tokens': 100}, S)
+        line = cc.stats_line({'transcript_path': main}, S, {'turn_at': now - 90}, now=now, env=CLEAN)
+        self.assertIn(f'subagents 3 (2 cache-cliff:clean-worker, 1 Explore) {cc.money(3 * one)}', line)
+
+
+class CompactOff(unittest.TestCase):
+    def test_auto_compact_off_shows_window(self):
+        e = CompactWindow.env(None, user={'autoCompactEnabled': False})
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'auto-compact off'))
+        e = CompactWindow.env(None, DISABLE_AUTO_COMPACT='1')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'auto-compact off'))

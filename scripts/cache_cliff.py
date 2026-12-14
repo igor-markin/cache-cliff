@@ -26,7 +26,7 @@ command output go to a file, the chat gets a summary and the path; after a tool 
 Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart);
 reset is an alias of start kept for old hook files.
 """
-import datetime, hashlib, json, os, sys, time
+import datetime, glob, hashlib, json, os, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -47,6 +47,11 @@ OUTPUT_PRICES = {'claude-fable-5-2': 40.00, 'claude-fable-5-1': 50.00, 'claude-o
 # Context window in tokens. Source: https://platform.claude.com/docs/en/about-claude/models/overview (checked 2026-12-14).
 CONTEXT_WINDOWS = {'claude-fable-5-2': 1_000_000, 'claude-fable-5-1': 1_000_000, 'claude-opus-5-5': 1_000_000,
                    'claude-sonnet-5-5': 1_000_000, 'claude-haiku-5-5': 1_000_000}
+
+# Claude Code compacts before the window: on current models with a native 1M window the default `auto` is 400K.
+# Source: https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model (checked 2026-12-14).
+AUTO_COMPACT = {m: 400_000 for m in CONTEXT_WINDOWS}
+DISABLED_1M_WINDOW = 200_000   # CLAUDE_CODE_DISABLE_1M_CONTEXT=1: "compact at the 200K boundary" (same page)
 
 # Every default is either documented by Anthropic (doc link), measured from your own session, or your choice.
 DEFAULTS = {
@@ -80,6 +85,7 @@ DEFAULTS = {
     'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
     'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
     # --- Documented by Anthropic ---
+    'compact_window': 0,        # 0 = detected from CLAUDE_CODE_AUTO_COMPACT_WINDOW, autoCompactWindow settings, or auto
     'context_windows': {},      # override or add models: {"id": tokens}; unknown models show no window share
     'output_prices': {},        # override or add output prices: {"id": usd} or tiers [[up_to, usd], [null, usd]]
     'prices': {},               # override or add models: {"id": [input, w5m, w1h, hit]} or tiers [[up_to, [..]], [null, [..]]]
@@ -346,6 +352,68 @@ def window(model, s):
     return (s.get('context_windows') or {}).get(model) or CONTEXT_WINDOWS.get(model) or 0
 
 
+def _tokens(v):
+    """'400k', '1M', 200000, 'auto' -> int or 'auto' or None."""
+    if v is None or v == '': return None
+    if isinstance(v, (int, float)): return int(v)
+    t = str(v).strip().lower()
+    if t == 'auto': return 'auto'
+    try: return int(float(t[:-1]) * (1000 if t[-1] == 'k' else 1_000_000)) if t[-1] in 'km' else int(float(t))
+    except ValueError: return None
+
+
+def _settings_files(env):
+    proj = env.get('CLAUDE_PROJECT_DIR', '.')
+    for p in (os.path.join(proj, '.claude', 'settings.local.json'), os.path.join(proj, '.claude', 'settings.json'),
+              os.path.join(env.get('HOME') or os.path.expanduser('~'), '.claude', 'settings.json')):
+        try:
+            with open(p, encoding='utf-8') as f: yield json.load(f)
+        except (OSError, ValueError): continue
+
+
+def compact_window(model, s, env=os.environ):
+    """(tokens, source) at which Claude Code compacts this session, from what is configured:
+    your compact_window setting, CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, then
+    modelSettings[model].autoCompactWindow / autoCompactWindow in settings files (local, project, user),
+    else the documented `auto`. A size saved only to your claude.ai account is not visible here."""
+    win = window(model, s)
+    cap = (lambda n: min(n, win) if win else n)
+    if s.get('compact_window'): return cap(int(s['compact_window'])), 'your setting'
+    files = list(_settings_files(env))
+    envs = [env] + [f.get('env') or {} for f in files]
+    off = any(str(e.get(k, '')).strip() in ('1', 'true') for e in envs for k in ('DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT'))
+    if off or any(f.get('autoCompactEnabled') is False for f in files):
+        return (win, 'auto-compact off') if win else (0, '')
+    for e in envs:
+        v = _tokens(e.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'))
+        if isinstance(v, int): return cap(v), 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+    if any(str(e.get('CLAUDE_CODE_DISABLE_1M_CONTEXT', '')).strip() in ('1', 'true') for e in envs) and win >= 1_000_000:
+        return DISABLED_1M_WINDOW, 'CLAUDE_CODE_DISABLE_1M_CONTEXT'
+    for f in files:
+        for v in (((f.get('modelSettings') or {}).get(model) or {}).get('autoCompactWindow'), f.get('autoCompactWindow')):
+            v = _tokens(v)
+            if isinstance(v, int): return cap(v), 'autoCompactWindow'
+            if v == 'auto': break
+    if model in AUTO_COMPACT: return AUTO_COMPACT[model], 'auto'
+    return (win, 'window') if win else (0, '')
+
+
+def subagents(path, s, since=0):
+    """Subagent runs of this session from <session>/subagents/agent-*.jsonl: [(type, usd or None, at_first)]."""
+    d = path[:-len('.jsonl')] + os.sep + 'subagents' if path.endswith('.jsonl') else ''
+    runs = []
+    for f in sorted(glob.glob(os.path.join(d, 'agent-*.jsonl'))) if d else []:
+        try:
+            with open(f[:-len('.jsonl')] + '.meta.json', encoding='utf-8') as m: kind = json.load(m).get('agentType') or '?'
+        except (OSError, ValueError): kind = '?'
+        calls = all_calls(f, sidechains=True)
+        if not calls: continue
+        usd = [call_cost(mo, u, s) for _, mo, u in calls]
+        runs.append((kind, None if None in usd else sum(usd), calls[0][0],
+                     sum(x for (at, _, _), x in zip(calls, usd) if x is not None and at >= since)))
+    return runs
+
+
 def cache_state(pause, ttl):
     """'expired' after an idle break longer than the TTL, else whole minutes of the TTL left."""
     return 'expired' if pause > ttl else f'warm, {int(ttl - pause)} of {ttl} min left'
@@ -394,8 +462,8 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     if not go: return None, line
     st['hinted_c'], st['hinted_at'], st['hint_cold'] = c, now, pause > ttl
     cold = f'The cache expired ({int(pause)} min idle, TTL {ttl} min), so this turn re-writes it. ' if pause > ttl else ''
-    win = window(model, s)
-    share = f', {c / win:.1%} of the {win:,}-token context window' if win else ''
+    cw, src = compact_window(model, s, env)
+    share = f', {c / cw:.1%} of the {cw:,} tokens where Claude Code compacts ({src})' if cw else ''
     warm = '' if pause > ttl else f' Cache {cache_state(pause, ttl)}.'
     if est:
         how = (f'ESTIMATE from your settings, no transcript here: {S:,} start tokens + counted characters / '
@@ -497,7 +565,7 @@ def call_cost(model, u, s):
     return usd * (s.get('price_multiplier') or 1.0)
 
 
-def all_calls(path):
+def all_calls(path, sidechains=False):
     """Every main-conversation model call in the transcript, compactions included: [(epoch, model, usage)]."""
     out, seen = [], {}
     with open(path, encoding='utf-8', errors='ignore') as f:
@@ -505,7 +573,7 @@ def all_calls(path):
             try: d = json.loads(line)
             except ValueError: continue
             m = d.get('message') or {}
-            if d.get('isSidechain') or d.get('type') != 'assistant' or not isinstance(m, dict) or not m.get('usage'): continue
+            if (d.get('isSidechain') and not sidechains) or d.get('type') != 'assistant' or not isinstance(m, dict) or not m.get('usage'): continue
             at = _ts(d.get('timestamp'))
             if at is None: continue
             k = m.get('id') or d.get('uuid')
@@ -519,9 +587,9 @@ def money(x):
     return f'${x:,.2f}' if x >= 0.01 else f'${x:,.4f}'
 
 
-def stats_line(ev, s, st, now=None):
-    """One line after each reply: context vs window, cache expiry time, this turn's and the session's cost at
-    list prices, and the two sums for the next steps. Only measured numbers; None without a transcript."""
+def stats_line(ev, s, st, now=None, env=os.environ):
+    """One line after each reply: context vs the compaction point and window, cache expiry time, this turn's and
+    the session's cost at list prices (subagents included), and the two sums for the next steps."""
     now = now or time.time()
     path = ev.get('transcript_path') or ''
     if not s.get('stats_line') or not path or not os.path.exists(path): return None
@@ -531,15 +599,26 @@ def stats_line(ev, s, st, now=None):
     every = all_calls(path)
     costs_ = [call_cost(m, u, s) for _, m, u in every]
     turn_at = st.get('turn_at') or 0
-    turn = [x for (at, _, _), x in zip(every, costs_) if at >= turn_at]
-    unpriced = sum(1 for x in costs_ if x is None)
+    runs = subagents(path, s, since=turn_at)
+    unpriced = sum(1 for x in costs_ if x is None) + sum(1 for r in runs if r[1] is None)
     win = window(model, s)
-    parts = [f'🧗 {c:,}' + (f' / {win:,} tokens ({c / win:.0%})' if win else ' tokens')]
+    cw, src = compact_window(model, s, env)
+    head = f'🧗 {c:,} tokens'
+    if src == 'auto-compact off': head += f' · window {cw:,}, {c / cw:.0%} used (auto-compact off)'
+    elif cw: head += f' · compacts at {cw:,}' + (f' ({src})' if src != 'window' else '') + f', {c / cw:.0%} used'
+    if win and win != cw: head += f' · window {win:,}'
+    parts = [head]
     until = time.strftime('%H:%M', time.localtime((last or now) + ttl * 60))
     parts.append(f'cache warm until {until}' if (now - (last or now)) / 60 <= ttl else 'cache expired')
-    parts.append(f'this turn {money(sum(x for x in turn if x is not None))}')
-    parts.append(f'session {money(sum(x for x in costs_ if x is not None))}'
-                 + (f' (+{unpriced} calls without a list price)' if unpriced else ''))
+    turn = sum(x for (at, _, _), x in zip(every, costs_) if at >= turn_at and x is not None) + sum(r[3] for r in runs)
+    parts.append(f'this turn {money(turn)}')
+    total = sum(x for x in costs_ if x is not None) + sum(r[1] for r in runs if r[1] is not None)
+    parts.append(f'session {money(total)}' + (f' (+{unpriced} without a list price)' if unpriced else ''))
+    if runs:
+        kinds = {}
+        for r in runs: kinds[r[0]] = kinds.get(r[0], 0) + 1
+        what = ', '.join(f'{n} {k}' for k, n in sorted(kinds.items(), key=lambda x: -x[1]))
+        parts.append(f'subagents {len(runs)} ({what}) {money(sum(r[1] for r in runs if r[1] is not None))}')
     if miss is not None:
         stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                             rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
@@ -553,10 +632,11 @@ def statusline(ev, s):
     calls, last = (read_usage(path) if path and os.path.exists(path) else ([], None))
     if not calls: return '🧗 cache-cliff: waiting for the first model call'
     c, S, miss, ttl, model = measure(calls, s)
-    cw = ev.get('context_window') or {}
-    win = cw.get('context_window_size') or window(model, s)
+    win = (ev.get('context_window') or {}).get('context_window_size') or window(model, s)
+    cw, src = compact_window(model, s)
     pause = (time.time() - (last or time.time())) / 60
-    line = f'🧗 {c:,}' + (f' / {win:,} ({c / win:.0%})' if win else '') + f' · cache {cache_state(pause, ttl)}'
+    line = f'🧗 {c:,}' + (f' / {cw:,} until compaction ({c / cw:.0%})' if cw else '') \
+        + (f' · window {win:,}' if win and win != cw else '') + f' · cache {cache_state(pause, ttl)}'
     if miss is None: return line + f' · measuring ({len(calls)}/{s["miss_rate_min_calls"]} calls)'
     stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s, c),
                         rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
