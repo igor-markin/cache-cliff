@@ -3,7 +3,7 @@
   python3 scripts/dev/redact.py transcript SESSION.jsonl OUT.jsonl
       keeps type, subtype, timestamp, isSidechain and message.{id, model, usage} only
   python3 scripts/dev/redact.py events RECORDED.jsonl OUT.json --name NAME [--transcript OUT_TRANSCRIPT]
-      hook payloads recorded by tests/live/recorder; every string becomes {"__chars__": length}
+      hook payloads recorded by the dev recorder (scripts/dev/make_recorder.py); every string becomes {"__chars__": length}
       except event names, tool names and sources
 """
 import argparse, hashlib, json, os, sys

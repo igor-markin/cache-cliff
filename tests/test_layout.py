@@ -1,0 +1,29 @@
+import os, subprocess, json, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class Layout(unittest.TestCase):
+    def test_single_plugin_manifest(self):
+        # Claude Desktop rejects a repository with a nested .claude-plugin/plugin.json.
+        found = []
+        for d, dirs, files in os.walk(ROOT):
+            dirs[:] = [x for x in dirs if x != '.git']
+            if os.path.basename(d) == '.claude-plugin' and 'plugin.json' in files:
+                found.append(os.path.relpath(os.path.join(d, 'plugin.json'), ROOT))
+        self.assertEqual(found, [os.path.join('.claude-plugin', 'plugin.json')])
+
+    def test_recorder_builds_outside_repo(self):
+        out = subprocess.run(['python3', os.path.join(ROOT, 'scripts', 'dev', 'make_recorder.py')],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        try:
+            self.assertFalse(os.path.abspath(out).startswith(ROOT))
+            with open(os.path.join(out, 'hooks', 'hooks.json')) as f: hooks = json.load(f)['hooks']
+            self.assertEqual(sorted(hooks), ['PostToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit'])
+            self.assertTrue(os.path.exists(os.path.join(out, '.claude-plugin', 'plugin.json')))
+        finally:
+            subprocess.run(['rm', '-rf', out])
+
+
+if __name__ == '__main__':
+    unittest.main()
