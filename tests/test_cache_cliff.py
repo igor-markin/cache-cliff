@@ -139,6 +139,39 @@ class OutputDiet(unittest.TestCase):
         self.assertEqual(s['diet_ignore_tools'], ['Read', 'Glob'])
 
 
+class Sizes(unittest.TestCase):
+    B64 = 'iVBORw0KGgo' + 'A' * 444_000
+
+    def test_image_counts_as_fixed(self):
+        self.assertEqual(cc.size({'type': 'image', 'source': {'data': self.B64}}), 5000)
+        self.assertEqual(cc.size([{'type': 'text', 'text': 'hi'}, {'type': 'image', 'file': {'base64': self.B64}}]),
+                         len('type') + len('text') + len('text') + 2 + 5000)
+
+    def test_bare_base64_counts_as_fixed(self):
+        self.assertEqual(cc.size(self.B64), 5000)
+        self.assertEqual(cc.size({'file': {'base64': self.B64, 'type': 'image/png'}}, 3000), len('file') + 3000)
+
+    @staticmethod
+    def png(w, h):
+        import base64, struct
+        head = b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+        return base64.b64encode(head + b'\0' * 6000).decode()
+
+    def test_png_tokens_from_pixel_size(self):
+        self.assertEqual(cc.image_tokens(self.png(200, 200)), 54)          # 200*200/750
+        self.assertEqual(cc.image_tokens(self.png(1024, 1024)), 1399)      # within limits: 1024*1024/750
+        self.assertLessEqual(cc.image_tokens(self.png(4000, 3000)), 1534)  # downscaled to ~1.15 MP
+        self.assertEqual(cc.size({'type': 'image', 'file': {'base64': self.png(200, 200)}}), 162)
+
+    def test_text_still_counts(self):
+        text = 'line of log output\n' * 5000
+        self.assertEqual(cc.size(text), len(text))
+
+    def test_screenshot_read_does_not_nudge(self):
+        ev = {'tool_name': 'Read'}
+        self.assertIsNone(cc.diet_nudge(ev, {'chars': 0}, S, cc.size({'type': 'image', 'file': {'base64': self.B64}})))
+
+
 class Settings(unittest.TestCase):
     def test_env_and_plugin_options(self):
         s = cc.load_settings({'CLAUDE_PLUGIN_OPTION_STEPS_AHEAD': '25', 'CACHE_CLIFF_SHOW_TO': 'user',

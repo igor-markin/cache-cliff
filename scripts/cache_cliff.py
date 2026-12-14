@@ -55,7 +55,8 @@ DEFAULTS = {
     'diet_remind_chars': 100000,     # nudge again only after this many more characters came from tools
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
-    'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
+    'diet_rule': '',
+    'binary_chars': 5000,       # attachment whose pixel size can't be read (PDF, unknown format): counts as this many characters            # replace the whole session-start rule; {long} and {search} are filled in
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     'prices': {},               # override or add models: {"model-id": [input, w5m, w1h, hit]}
 }
@@ -92,9 +93,57 @@ def save_state(sid, st):
     except OSError: pass
 
 
-def size(x):
+BINARY_TYPES = ('image', 'document', 'file', 'pdf', 'audio')
+
+
+def _looks_binary(t):
+    """A long run of base64 with no whitespace is an attachment, not text the model reads as tokens."""
+    if len(t) < 4096: return False
+    sample = t[:2048]
+    return ' ' not in sample and '\n' not in sample and all(c.isalnum() or c in '+/=_-' for c in sample)
+
+
+def image_tokens(b64):
+    """Token cost of a base64 PNG/JPEG/GIF/WebP from its pixel size, per Anthropic's vision docs:
+    tokens ≈ width × height / 750 after downscaling to a long edge of 1568 px and ~1.15 megapixels.
+    None if the format or size can't be read."""
+    import base64, math, struct
+    try: raw = base64.b64decode(b64[:87384] + '=' * (-len(b64[:87384]) % 4), validate=False)
+    except (ValueError, TypeError): return None
+    w = h = None
+    if raw[:8] == b'\x89PNG\r\n\x1a\n' and len(raw) >= 24: w, h = struct.unpack('>II', raw[16:24])
+    elif raw[:6] in (b'GIF87a', b'GIF89a') and len(raw) >= 10: w, h = struct.unpack('<HH', raw[6:10])
+    elif raw[:4] == b'RIFF' and raw[8:12] == b'WEBP' and raw[12:16] == b'VP8X' and len(raw) >= 30:
+        w = 1 + int.from_bytes(raw[24:27], 'little'); h = 1 + int.from_bytes(raw[27:30], 'little')
+    elif raw[:2] == b'\xff\xd8':
+        i = 2
+        while i + 9 < len(raw):
+            if raw[i] != 0xFF: i += 1; continue
+            m, n = raw[i + 1], struct.unpack('>H', raw[i + 2:i + 4])[0]
+            if m in (0xC0, 0xC1, 0xC2): h, w = struct.unpack('>HH', raw[i + 5:i + 9]); break
+            i += 2 + n
+    if not w or not h: return None
+    k = min(1.0, 1568 / max(w, h), math.sqrt(1_150_000 / (w * h)))
+    return max(1, math.ceil((w * k) * (h * k) / 750))
+
+
+def size(x, binary_chars=5000, chars_per_token=3.0):
+    """Characters that reach the model's context. Images and other attachments count as `binary_chars`
+    (their token cost is fixed-ish), not as the length of their base64."""
     if x is None: return 0
-    return len(x) if isinstance(x, str) else len(json.dumps(x, ensure_ascii=False))
+    if isinstance(x, str):
+        if not _looks_binary(x): return len(x)
+        t = image_tokens(x)
+        return int(t * chars_per_token) if t else binary_chars
+    if isinstance(x, dict):
+        blobs = [v for v in x.values() if isinstance(v, str) and _looks_binary(v)]
+        if blobs: return sum(size(b, binary_chars, chars_per_token) for b in blobs)
+        if str(x.get('type', '')).lower() in BINARY_TYPES:
+            inner = [size(v, binary_chars, chars_per_token) for v in x.values() if isinstance(v, (dict, list))]
+            return sum(inner) if inner else binary_chars
+        return sum(len(str(k)) + size(v, binary_chars, chars_per_token) for k, v in x.items())
+    if isinstance(x, (list, tuple)): return sum(size(v, binary_chars, chars_per_token) for v in x)
+    return len(str(x))
 
 
 def tally(st, chars, now):
@@ -266,9 +315,11 @@ def main():
                                                          'additionalContext': diet_rule(s)}}, ensure_ascii=False))
             return
         if mode == 'tool':
-            chars = size(ev.get('tool_input')) + size(ev.get('tool_response'))
+            s = load_settings()
+            b, cpt = s['binary_chars'], s['chars_per_token'] or 3.0
+            chars = size(ev.get('tool_input'), b, cpt) + size(ev.get('tool_response'), b, cpt)
             tally(st, chars, now)
-            nudge = diet_nudge(ev, st, load_settings(), size(ev.get('tool_response')))
+            nudge = diet_nudge(ev, st, s, size(ev.get('tool_response'), b, cpt))
             save_state(sid, st)
             if nudge:
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',

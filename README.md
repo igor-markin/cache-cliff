@@ -125,6 +125,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `diet_remind_chars` | `100000` | nudge again only after this much more tool output |
 | `search_tool` | `the Grep tool (ripgrep) or rg` | what the rule recommends |
 | `diet_ignore_tools` | `[]` | tools never nudged, e.g. `["Read"]`; env: comma-separated |
+| `binary_chars` | `5000` | what an image or other attachment counts as, instead of its base64 length |
 | `diet_rule` | — | your own rule text; `{long}` and `{search}` are filled in |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
 | `log_file` | — | one line per prompt, to calibrate your own numbers |
