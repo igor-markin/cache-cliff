@@ -195,7 +195,7 @@ DEFAULTS = {
     'worker_rules_text': ' Rules for this task (from {path}):\n{rules}',
     'worker_rules_cut_text': '\n(cut at {n} characters, setting worker_rules_max_chars)',
     'worker_rules_missing_text': ' cache-cliff: the rules file {path} could not be read ({error}); setting worker_rules_file.',
-    'worker_model_default': 'sonnet',   # clean-worker model when the caller names none; '' = the caller's model
+    'worker_model_default': 'sonnet',   # clean-worker model when the caller names none; 'caller' or '' = the caller's model
     'worker_model_min': 'haiku',        # cheapest model clean-worker may run on
     'worker_model_max': 'opus',         # most expensive model clean-worker may run on; 'fable' allows Fable
     'worker_effort': 'medium',          # clean-worker effort; medium = the Claude Code default of current models
@@ -446,7 +446,7 @@ def _cast(v, e):
 ENUMS = {'on_hint': ['remind', 'strict'], 'strict_on': ['any_hint', 'cache_expired'],
          'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
          'stats_in_reply': ['auto', 'on', 'off'], 'project_handoff': ['self', 'advise'], 'stats_style': ['auto', 'full', 'short'],
-         'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
+         'worker_model_default': ['', 'caller', 'haiku', 'sonnet', 'opus', 'fable'],
          'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable'],
          'worker_effort': ['low', 'medium', 'high', 'xhigh', 'max']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
@@ -542,7 +542,10 @@ def load_settings_sources(env=os.environ):
 
 
 def load_settings(env=os.environ):
-    return {k: v for k, (v, _) in load_settings_sources(env).items()}
+    s = {k: v for k, (v, _) in load_settings_sources(env).items()}
+    # 'caller' is the plugin-option spelling of '': Claude Code rejects a plugin whose userConfig has an empty option.
+    if s.get('worker_model_default') == 'caller': s['worker_model_default'] = ''
+    return s
 
 
 def fmt_settings_report(env=os.environ):

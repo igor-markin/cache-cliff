@@ -404,6 +404,7 @@
       "default": "sonnet",
       "enum": [
         "",
+        "caller",
         "haiku",
         "sonnet",
         "opus",

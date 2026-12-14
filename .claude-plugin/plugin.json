@@ -192,9 +192,9 @@
     "worker_model_default": {
       "type": "string",
       "title": "clean-worker model when none is named",
-      "description": "Model of cache-cliff:clean-worker when the call names none. Empty: the caller's model.",
+      "description": "Model of cache-cliff:clean-worker when the call names none. caller: the caller's model.",
       "options": [
-        "",
+        "caller",
         "haiku",
         "sonnet",
         "opus",

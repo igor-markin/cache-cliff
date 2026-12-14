@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Hero image: "Stop paying for a stale cache." with the best session in each mode: up to −50% in normal mode, up to −81% in strict mode. Totals, median, losses and examples stay in the evidence.
 - README and evidence: savings replay re-run with `--unpriced drop`, which keeps the 42 sessions with a `<synthetic>` call instead of skipping those segments: 1,070 sessions, 56 with a hint, 30.0% saved after the first hint (was 29.4%), 33.7% in strict mode (was 34.0%). Evidence adds how many sessions reached 100K, 200K, 400K and 800K and how many of them got a hint.
 
+### Fixed
+- No hook ran in 0.2.7: Claude Code refused the whole plugin because `plugin.json` offered an empty option for `worker_model_default` ("userConfig.worker_model_default.options.0: An option cannot be empty"). The option is now `caller` (the caller's model); an empty value in a settings file still works. A test checks every option, and CI runs `claude plugin validate`.
+
 ## [0.2.7] — 2026-12-14
 
 ### Added
