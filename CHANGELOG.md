@@ -7,8 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - The hint shows the share of the model's context window in use (sizes from the models overview, setting `context_windows`) and the cache state: warm with minutes left of the TTL, or expired.
+- A stats line after every reply (Stop hook `systemMessage`, setting `stats_line`, on by default): context vs window, when the cache expires, this turn's and the session's cost at list prices, and the next-steps sums. Output prices added from the pricing page.
+- Context is shown against the point where Claude Code compacts (read from `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `autoCompactWindow`, `modelSettings`, `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `DISABLE_AUTO_COMPACT`; default `auto` = 400K on 1M models since Claude Code 2.1.334) and against the model window. New setting `compact_window`.
+- The stats line counts subagents: how many, of which type, and their cost, from `<session>/subagents/`.
+- `clean-worker` sets `omitClaudeMd: true`.
+- `/cache-cliff:handoff` writes the handoff to `work_dir/handoff.md` using the new `handoff_prompt` setting; the hint's advice is now the settings `advice_cli` and `advice_project`.
+- docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
+- `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.
+- `trim_big_output` is now on by default. Everything is on by default except blocking.
+- The no-transcript estimate (Projects) is on by default with measured inputs: `chars_per_token` 2.2, `estimate_start_tokens`, `estimate_calibration` 1.168, `estimate_miss_rate`. On held-out sessions: error median 7.5%, p90 21%; same hint decision 87.3% (docs/evidence.md).
 - `cache_cliff.py statusline`: one status line with context vs window, cache state and both sums.
-- `trim_big_output` (off by default): a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
+- `trim_big_output`: a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
 - Plugin subagent `cache-cliff:clean-worker`: does a self-contained task with no conversation history, saves the full result in `work_dir` and returns only the path and a short summary. The session-start rule mentions it.
 - `on_hint: block` stops the message that triggers a hint, once, and shows the hint with your original message; resend it to continue. `block_on: cache_expired` blocks only when the cache expired after an idle break. Default stays `remind`.
 - Price for Claude Fable 5.1 (input $10, 5m write $12.50, 1h write $20, cache hit $0.25 per MTok, from the pricing page, checked 2026-12-14).

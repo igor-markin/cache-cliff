@@ -1,8 +1,9 @@
 """Offline tests. Run: python3 -m unittest discover -s tests"""
-import json, os, sys, tempfile, time, unittest
+import json, os, re, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import cache_cliff as cc
+os.chdir(tempfile.mkdtemp())   # files the tests create never land in the repo
 
 
 def iso(t): return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(t))
@@ -23,6 +24,7 @@ def transcript(calls, compact_at=None):
 
 
 S = dict(cc.DEFAULTS)
+CLEAN = {'HOME': tempfile.mkdtemp(), 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp()}   # no real settings files
 
 
 class Formula(unittest.TestCase):
@@ -81,23 +83,26 @@ class Hook(unittest.TestCase):
 
 class Projects(unittest.TestCase):
     ENV = {'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}
-    EST = dict(S, estimate_without_transcript=True, chars_per_token=3.0, fresh_start_tokens=60_000)
+    EST = dict(S, chars_per_token=3.0, fresh_start_tokens=60_000, estimate_calibration=1.0)
 
     def test_detects_projects(self):
         self.assertEqual(cc.surface(S, self.ENV), 'project')
         self.assertEqual(cc.surface(S, {}), 'cli')
         self.assertEqual(cc.surface(dict(S, surface='project'), {}), 'project')
 
-    def test_no_estimate_by_default(self):
-        st = {'chars': 900_000}
-        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p0'}, S, state=st, env=self.ENV)
-        self.assertIsNone(msg)
-        self.assertIn('estimate off', line)
+    def test_estimate_on_by_default_with_measured_calibration(self):
+        now = time.time()
+        st = {'chars': 900_000, 'prev_last': now - 60}
+        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p0'}, S, now=now, state=st, env=self.ENV)
+        self.assertIn(f'C={int(1.168 * (78071 + 900_000 / 2.2))}', line)
+        self.assertIn('miss=0.014', line)
+        self.assertIn('ESTIMATE', msg)
+        self.assertIn('measured error: median 7.5%, p90 21%', msg)
 
-    def test_estimate_needs_your_calibration(self):
+    def test_estimate_can_be_off(self):
         st = {'chars': 900_000}
-        line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=True), state=st, env=self.ENV)[1]
-        self.assertIn('needs chars_per_token and fresh_start_tokens', line)
+        line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=False), state=st, env=self.ENV)[1]
+        self.assertIn('estimate off', line)
 
     def test_estimate_is_labelled_and_says_new_thread(self):
         now = time.time()
@@ -132,7 +137,8 @@ class OutputDiet(unittest.TestCase):
         self.assertIn('fastgrep', r)
 
     def test_custom_rule(self):
-        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files over {long}.')), 'Files over 3000.')
+        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files over {long}.', worker_note='')), 'Files over 3000.')
+        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files.', worker_note=' Agent {work}.')), 'Files. Agent .claude/cache-cliff/work.')
 
     def test_nudge_big_output_once_then_rate_limited(self):
         st = {'chars': 50_000}
@@ -274,7 +280,7 @@ class ContextAndTrim(unittest.TestCase):
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': path}, S, now=now, state={})[0]
-        self.assertIn('35.5% of the 1,000,000-token context window', msg)
+        self.assertIn('88.8% of the 400,000 tokens where Claude Code compacts (auto)', msg)
         self.assertIn('Cache warm, 58 of 60 min left.', msg)
         cold = transcript([(now - 7200 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': cold}, S, now=now, state={})[0]
@@ -284,15 +290,18 @@ class ContextAndTrim(unittest.TestCase):
     def test_statusline(self):
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
-        line = cc.statusline({'transcript_path': path, 'context_window': {'context_window_size': 1_000_000}}, S)
-        self.assertTrue(line.startswith('🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $'))
+        line = cc.statusline({'transcript_path': path, 'context_window': {'context_window_size': 1_000_000}},
+                             dict(S, compact_window=400_000))
+        self.assertTrue(line.startswith('🧗 355,000 / 400,000 until compaction (89%) · window 1,000,000 · cache warm, 58 of 60 min left · next 10: $'), line)
         self.assertIn('waiting', cc.statusline({}, S))
 
     def bash(self, out, err=''):
         return {'tool_name': 'Bash', 'tool_response': {'stdout': out, 'stderr': err, 'interrupted': False, 'isImage': False}}
 
-    def test_trim_off_by_default(self):
-        self.assertIsNone(cc.trim_output(self.bash('x' * 50_000), {}, S, 's'))
+    def test_trim_on_by_default_and_can_be_off(self):
+        s = dict(S, output_dir=tempfile.mkdtemp())
+        self.assertIsNotNone(cc.trim_output(self.bash('x' * 20_000), {}, s, 's'))
+        self.assertIsNone(cc.trim_output(self.bash('x' * 20_000), {}, dict(s, trim_big_output=False), 's'))
 
     def test_trim_saves_whole_output(self):
         d = tempfile.mkdtemp()
@@ -312,8 +321,281 @@ class ContextAndTrim(unittest.TestCase):
         self.assertIsNone(cc.trim_output(self.bash('short'), {}, s, 's'))
         self.assertIsNone(cc.trim_output(dict(self.bash('x' * 50_000), tool_name='Read'), {}, s, 's'))
 
+    def test_trim_skips_output_claude_code_already_saved(self):
+        # Live run 14.12: above ~30,000 characters Claude Code saves the output itself (persistedOutputPath)
+        # and the hook gets only its capped stdout; saving that copy would be incomplete.
+        s = dict(S, trim_big_output=True, output_dir=tempfile.mkdtemp())
+        ev = self.bash('x' * 30_000)
+        ev['tool_response'].update(persistedOutputPath='/x/tool-results/a.txt', persistedOutputSize=108894)
+        self.assertIsNone(cc.trim_output(ev, {}, s, 's'))
+
     def test_rule_names_worker_and_work_dir(self):
         r = cc.diet_rule(S)
         self.assertIn('cache-cliff:clean-worker', r)
         self.assertIn('.claude/cache-cliff/work', r)
         self.assertNotIn('clean-worker', cc.diet_rule(dict(S, work_dir='')))
+
+
+class StatsLine(unittest.TestCase):
+    def test_call_cost_from_usage(self):
+        u = {'input_tokens': 1_000_000, 'output_tokens': 1_000_000, 'cache_read_input_tokens': 1_000_000,
+             'cache_creation': {'ephemeral_5m_input_tokens': 1_000_000, 'ephemeral_1h_input_tokens': 1_000_000}}
+        self.assertAlmostEqual(cc.call_cost('claude-opus-5-5', u, S), 4 + 20 + 0.20 + 5 + 8)
+        small = {'input_tokens': 1000, 'output_tokens': 1_000_000}
+        self.assertAlmostEqual(cc.call_cost('claude-haiku-5-5', small, S), 0.0001 + 0.50)
+        big = {'input_tokens': 200_000, 'output_tokens': 1_000_000}
+        self.assertAlmostEqual(cc.call_cost('claude-haiku-5-5', big, S), 0.10 + 2.50)
+        self.assertIsNone(cc.call_cost('claude-unknown', small, S))
+
+    def test_line_after_reply(self):
+        now = time.time()
+        calls = [(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)]
+        path = transcript(calls)
+        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now, env=CLEAN)
+        self.assertTrue(line.startswith('🧗 355,000 tokens · compacts at 400,000 (auto), 89% used · window 1,000,000 · cache warm until '), line)
+        self.assertIn(' · this turn $', line)
+        self.assertIn(' · session $', line)
+        self.assertIn(' · next 10: $', line)
+        self.assertIsNone(cc.stats_line({'transcript_path': path}, dict(S, stats_line=False), {}, now=now))
+        self.assertIsNone(cc.stats_line({}, S, {}, now=now))
+
+    def test_turn_is_calls_after_prompt(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        every = cc.all_calls(path)
+        want = sum(cc.call_cost(m, u, S) for at, m, u in every if at >= now - 90)
+        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now, env=CLEAN)
+        self.assertIn(f'this turn {cc.money(want)}', line)
+
+    def test_session_counts_every_compaction_segment(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)], compact_at=7)
+        self.assertEqual(len(cc.all_calls(path)), 14)
+        self.assertEqual(len(cc.read_usage(path)[0]), 7)
+
+
+class CompactWindow(unittest.TestCase):
+    def env(self, user=None, project=None, **e):
+        home, proj = tempfile.mkdtemp(), tempfile.mkdtemp()
+        for root, data in ((home, user), (proj, project)):
+            if data is not None:
+                os.makedirs(os.path.join(root, '.claude'))
+                with open(os.path.join(root, '.claude', 'settings.json'), 'w') as f: json.dump(data, f)
+        return dict(e, HOME=home, CLAUDE_PROJECT_DIR=proj)
+
+    def test_auto_is_400k_on_1m_models(self):
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, self.env()), (400_000, 'auto'))
+
+    def test_env_wins(self):
+        e = self.env(user={'autoCompactWindow': 600000}, CLAUDE_CODE_AUTO_COMPACT_WINDOW='1M')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'))
+
+    def test_model_setting_over_top_level_and_project_over_user(self):
+        e = self.env(user={'autoCompactWindow': 300000},
+                     project={'autoCompactWindow': 250000, 'modelSettings': {'claude-opus-5-5': {'autoCompactWindow': 700000}}})
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (700_000, 'autoCompactWindow'))
+        self.assertEqual(cc.compact_window('claude-sonnet-5-5', S, e), (250_000, 'autoCompactWindow'))
+
+    def test_disable_1m_and_cap_and_override(self):
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, self.env(CLAUDE_CODE_DISABLE_1M_CONTEXT='1')),
+                         (200_000, 'CLAUDE_CODE_DISABLE_1M_CONTEXT'))
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, self.env(CLAUDE_CODE_AUTO_COMPACT_WINDOW='5M'))[0], 1_000_000)
+        self.assertEqual(cc.compact_window('claude-opus-5-5', dict(S, compact_window=300000), self.env()),
+                         (300_000, 'your setting'))
+        self.assertEqual(cc.compact_window('claude-unknown', S, self.env()), (0, ''))
+
+
+class Subagents(unittest.TestCase):
+    def test_counts_types_and_cost(self):
+        now = time.time()
+        main = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        sub = main[:-len('.jsonl')] + '/subagents'
+        os.makedirs(sub)
+        for i, kind in enumerate(['cache-cliff:clean-worker', 'cache-cliff:clean-worker', 'Explore']):
+            u = {'input_tokens': 1000, 'output_tokens': 100}
+            with open(f'{sub}/agent-{i}.jsonl', 'w') as f:
+                f.write(json.dumps({'type': 'assistant', 'isSidechain': True, 'timestamp': iso(now - 50),
+                                    'message': {'id': f's{i}', 'model': 'claude-haiku-5-5', 'usage': u}}) + '\n')
+            with open(f'{sub}/agent-{i}.meta.json', 'w') as f: json.dump({'agentType': kind}, f)
+        runs = cc.subagents(main, S)
+        self.assertEqual(sorted(r[0] for r in runs), ['Explore', 'cache-cliff:clean-worker', 'cache-cliff:clean-worker'])
+        one = cc.call_cost('claude-haiku-5-5', {'input_tokens': 1000, 'output_tokens': 100}, S)
+        line = cc.stats_line({'transcript_path': main}, S, {'turn_at': now - 90}, now=now, env=CLEAN)
+        self.assertIn(f'subagents 3 (2 cache-cliff:clean-worker, 1 Explore) {cc.money(3 * one)}', line)
+
+
+class CompactOff(unittest.TestCase):
+    def test_auto_compact_off_shows_window(self):
+        e = CompactWindow.env(None, user={'autoCompactEnabled': False})
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'auto-compact off'))
+        e = CompactWindow.env(None, DISABLE_AUTO_COMPACT='1')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'auto-compact off'))
+
+
+class Handoff(unittest.TestCase):
+    def test_advice_is_a_setting(self):
+        self.assertIn('/clear', cc.advice('cli', S))
+        self.assertIn('new thread', cc.advice('project', S))
+        self.assertEqual(cc.advice('cli', dict(S, advice_cli='Mine.')), 'Mine.')
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': path}, dict(S, advice_cli='Do X.'), now=now, state={})[0]
+        self.assertTrue(msg.endswith('Do X.'))
+
+    def test_handoff_prompt_uses_settings(self):
+        p = cc.handoff_prompt(dict(S, handoff_tokens=2000, work_dir='notes'))
+        self.assertIn('under 2000 tokens', p)
+        self.assertIn('/notes/handoff-', p)
+        self.assertEqual(cc.handoff_prompt(dict(S, handoff_prompt='Short {handoff_tokens}.')), 'Short 4000.')
+
+    def test_handoff_file_is_unique_and_never_overwritten(self):
+        d = tempfile.mkdtemp()
+        s = dict(S, work_dir=d)
+        now = time.mktime((2026, 12, 14, 9, 5, 0, 0, 0, -1))
+        p1 = cc.handoff_path(s, 'abcdef123456', now)
+        self.assertEqual(os.path.basename(p1), 'handoff-2026-12-14-0905-abcdef12.md')
+        open(p1, 'w').close()
+        p2 = cc.handoff_path(s, 'abcdef123456', now)
+        self.assertEqual(os.path.basename(p2), 'handoff-2026-12-14-0905-abcdef12-2.md')
+        open(p2, 'w').close()
+        self.assertTrue(cc.handoff_path(s, 'abcdef123456', now).endswith('-3.md'))
+        self.assertIn(os.path.join(d, 'handoff-latest.md'), cc.handoff_prompt(s, 'abcdef123456', now))
+        self.assertNotIn('latest', cc.handoff_prompt(dict(s, handoff_latest=''), 'x', now))
+        self.assertTrue(cc.handoff_path(dict(s, handoff_file='h-{session}.txt'), 's1').endswith('/h-s1.txt'))
+
+
+class Texts(unittest.TestCase):
+    def test_every_text_is_a_setting(self):
+        for k in ('hint_text', 'hint_cold_text', 'hint_warm_text', 'hint_share_text', 'hint_measured_text',
+                  'hint_estimate_text', 'hint_unsized_text', 'cache_warm_text', 'cache_expired_text', 'diet_rule',
+                  'worker_note', 'nudge_text', 'block_text', 'trim_marker', 'stats_texts', 'handoff_prompt',
+                  'advice_cli', 'advice_project', 'estimate_error'):
+            self.assertIn(k, cc.DEFAULTS, k)
+
+    def test_own_texts_are_used_and_bad_fields_fall_back(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': path}, dict(S, hint_text='{tokens} | {stay}'), now=now, state={})[0]
+        self.assertRegex(msg, r'^355,000 \| \$\d')
+        msg = cc.decide({'transcript_path': path}, dict(S, hint_text='{nope}'), now=now, state={})[0]
+        self.assertIn('Each step re-reads 355,000 tokens', msg)
+        self.assertIn('Bash: 5', cc.diet_nudge({'tool_name': 'Bash'}, {'chars': 1}, dict(S, nudge_text='{tool}: {long}', long_output_chars=5), 20_000))
+
+    def test_trim_keep_and_marker(self):
+        r = {'stdout': 'a' * 100 + 'b' * 20_000 + 'c' * 100, 'stderr': ''}
+        s = dict(S, output_dir=tempfile.mkdtemp(), trim_keep_chars=100, trim_marker='<cut {omitted}>')
+        out = cc.trim_output({'tool_name': 'Bash', 'tool_response': r}, {}, s, 's')['stdout']
+        self.assertEqual(out, 'a' * 100 + '\n<cut 20,000>\n' + 'c' * 100)
+
+    def test_stats_parts_order_and_texts(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        s = dict(S, stats_parts=['turn', 'context'], stats_separator=' | ', stats_texts={'prefix': '', 'context': '{tokens} tok'})
+        line = cc.stats_line({'transcript_path': path}, s, {}, now, CLEAN)
+        self.assertTrue(line.startswith('this turn $'), line)
+        self.assertIn(' | 355,000 tok', line)
+
+
+class SettingsSources(unittest.TestCase):
+    def test_precedence_and_report(self):
+        home, proj = tempfile.mkdtemp(), tempfile.mkdtemp()
+        os.makedirs(os.path.join(home, '.claude')); os.makedirs(os.path.join(proj, '.claude'))
+        with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f: json.dump({'steps_ahead': 5, 'handoff_tokens': 3000}, f)
+        with open(os.path.join(proj, '.claude', 'cache-cliff.json'), 'w') as f: json.dump({'steps_ahead': 6}, f)
+        with open(os.path.join(home, '.claude', 'settings.json'), 'w') as f:
+            json.dump({'pluginConfigs': {'cache-cliff@cache-cliff': {'options': {'min_context_tokens': 50000, 'stats_line': False}}}}, f)
+        env = {'HOME': home, 'CLAUDE_PROJECT_DIR': proj, 'CACHE_CLIFF_HANDOFF_TOKENS': '2500'}
+        src = cc.load_settings_sources(env)
+        self.assertEqual(src['steps_ahead'], (6, '<project>/.claude/cache-cliff.json'))
+        self.assertEqual(src['handoff_tokens'], (2500, 'env CACHE_CLIFF_HANDOFF_TOKENS'))
+        self.assertEqual(src['min_context_tokens'], (50000, 'plugin options'))
+        self.assertEqual(src['stats_line'], (False, 'plugin options'))
+        self.assertEqual(src['on_hint'], ('remind', 'default'))
+        r = cc.settings_report(env)
+        self.assertIn('| `steps_ahead` | `6` | <project>/.claude/cache-cliff.json |', r)
+        self.assertIn('/plugin configure cache-cliff@cache-cliff', r)
+
+    def test_defaults_on_except_block(self):
+        for k in ('trim_big_output', 'stats_line', 'output_diet'): self.assertIs(cc.DEFAULTS[k], True, k)
+        self.assertEqual(cc.DEFAULTS['on_hint'], 'remind')
+        self.assertTrue(cc.DEFAULTS['work_dir'])
+
+
+EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'handoff-example.md')
+
+
+class StrictFiles(unittest.TestCase):
+    def setUp(self):
+        with open(EXAMPLE) as f: self.ok = f.read()
+
+    def test_example_is_valid(self):
+        self.assertEqual(cc.validate_doc(self.ok, S, 'handoff'), [])
+        self.assertEqual(cc.doc_kind(self.ok), 'handoff')
+
+    def bad(self, t):
+        return ' | '.join(cc.validate_doc(t, S, 'handoff'))
+
+    def test_each_rule(self):
+        self.assertIn('frontmatter block', self.bad('# Goal\nx'))
+        self.assertIn('frontmatter keys must be exactly', self.bad(self.ok.replace('model: claude-opus-5-5\n', '')))
+        self.assertIn('frontmatter "session" is empty', self.bad(self.ok.replace('session: 9bcc7a21-56d6-49a1-8e52-2c7016a580ad', 'session:')))
+        self.assertIn('headers must be exactly', self.bad(self.ok.replace('# Done', '# Finished')))
+        self.assertIn('headers must be exactly', self.bad(self.ok.replace('# Open questions\n\nnone\n', '')))
+        self.assertIn('"# Goal" still has the "<fill in" placeholder', self.bad(self.ok.replace('Make every', '<fill in: x> Make every')))
+        self.assertIn('"# Goal" is required', self.bad(self.ok.replace('Make every cache-cliff output a documented, tested setting with a strict format.', 'none')))
+        self.assertIn('"# Open questions" is empty', self.bad(self.ok.replace('# Open questions\n\nnone', '# Open questions\n')))
+        self.assertIn('"# Left" must be a numbered list', self.bad(self.ok.replace('1. Add', 'Add')))
+        self.assertIn('"# Commands" must put each command', self.bad(self.ok.replace('```bash\n', '').replace('```\n', '')))
+        self.assertIn('"# Next step" must be exactly one line (2 now)', self.bad(self.ok.replace('load_settings_sources.', 'load_settings_sources.\nThen push.')))
+        self.assertIn('the limit is 100', ' '.join(cc.validate_doc(self.ok, dict(S, handoff_tokens=100), 'handoff')))
+
+    def test_header_inside_code_block_is_not_a_header(self):
+        t = self.ok.replace('claude plugin validate --strict .', '# not a header')
+        self.assertEqual(cc.validate_doc(t, S, 'handoff'), [])
+
+    def test_check_written_blocks_then_copies_latest(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, 'handoff-x.md')
+        with open(p, 'w') as f: f.write(self.ok.replace('1. Add', 'Add'))
+        st, ev = {}, {'tool_name': 'Edit', 'tool_input': {'file_path': p}}
+        out = cc.check_written(ev, S, st)
+        self.assertEqual(out['decision'], 'block')
+        self.assertIn(f'cache-cliff: {p} does not match the handoff format', out['reason'])
+        self.assertIn('"# Left" must be a numbered list', out['reason'])
+        for _ in range(2): cc.check_written(ev, S, st)
+        self.assertIn('still not in the required format after 3 attempts', cc.check_written(ev, S, st)['systemMessage'])
+        with open(p, 'w') as f: f.write(self.ok)
+        self.assertIsNone(cc.check_written(ev, S, st))
+        with open(os.path.join(d, 'handoff-latest.md')) as f: self.assertEqual(f.read(), self.ok)
+        self.assertIsNone(cc.check_written({'tool_name': 'Write', 'tool_input': {'file_path': EXAMPLE + '.none'}}, S, {}))
+
+    def test_handoff_prompt_creates_file_from_template(self):
+        d = tempfile.mkdtemp()
+        p = cc.handoff_prompt(dict(S, work_dir=d), 'abcdef123456', env={'HOME': d, 'CLAUDE_PROJECT_DIR': d})
+        path = re.search(r'created (\S+) with', p).group(1)
+        with open(path) as f: t = f.read()
+        fm, secs = cc.split_doc(t)
+        self.assertEqual([k for k, _ in fm], ['cache_cliff_handoff', 'created', 'session', 'project_dir', 'model', 'context_tokens'])
+        self.assertEqual(dict(fm)['session'], 'abcdef123456')
+        self.assertRegex(dict(fm)['created'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$')
+        self.assertEqual([h for h, _ in secs], ['Goal', 'Done', 'Left', 'Key files', 'Commands', 'Decisions and constraints', 'Open questions', 'Next step'])
+        self.assertIn('still has the "<fill in" placeholder', ' '.join(cc.validate_doc(t, S, 'handoff')))
+
+    def test_worker_start_reply_and_file(self):
+        d = tempfile.mkdtemp()
+        s, st = dict(S, work_dir=d), {}
+        msg = cc.worker_start({'agent_id': 'a1b2c3d4e5', 'session_id': 's', 'cwd': d}, s, st)
+        path = st['workers']['a1b2c3d4e5']
+        self.assertIn(f'write your full result into {path}', msg)
+        self.assertRegex(os.path.basename(path), r'^result-\d{4}-\d\d-\d\d-\d{4}-a1b2c3d4\.md$')
+        self.assertNotEqual(cc.worker_path(s, 'a1b2c3d4e5', cwd=d), path)          # never reused
+        stop = lambda m: cc.check_worker_stop({'agent_id': 'a1b2c3d4e5', 'last_assistant_message': m}, s, st)
+        self.assertIn('the result file is not valid', stop(f'File: {path}\nDone.')['reason'])
+        with open(path) as f: t = f.read()
+        t = re.sub(r'<fill in[^>]*>', 'none', t).replace('# Task\n\nnone', '# Task\n\nCount lines.').replace('# Result\n\nnone', '# Result\n\n42 lines.')
+        with open(path, 'w') as f: f.write(t)
+        self.assertIsNone(stop(f'File: {path}\n42 lines.'))
+        self.assertIn('first line must be exactly', stop('Here is the result')['reason'])
+        st['retries'] = {}
+        self.assertIn('at most 5', stop(f'File: {path}\n' + '\n'.join('x' for _ in range(6)))['reason'])
+        self.assertIn('at most 600', stop(f'File: {path}\n' + 'x' * 601)['reason'])

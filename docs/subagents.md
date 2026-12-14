@@ -1,0 +1,64 @@
+# Subagents: what they inherit, by chat type and by built-in agent (checked 14.12.2026)
+
+Sources:
+- SA: https://code.claude.com/docs/en/sub-agents
+- PJ: https://code.claude.com/docs/en/claude-projects
+- PS: https://claude.com/docs/plugins/platform-support
+
+## 1. What a subagent starts with (Claude Code, any surface where it runs)
+
+SA, "What loads at startup":
+> Each subagent starts with a fresh, isolated context window. It doesn't see your conversation history, the skills you've already invoked, or the files Claude has already read.
+
+A non-fork subagent gets the following (all from SA):
+
+| What | Gets it? | Doc |
+|---|---|---|
+| Conversation history | no | "doesn't see your conversation history" |
+| Claude Code system prompt | no, its own instead | "the agent's own prompt plus environment details that Claude Code appends, not the Claude Code system prompt" |
+| Task message from the parent | yes | "the delegation prompt Claude writes" |
+| CLAUDE.md (user, project, local) | yes, unless `omitClaudeMd: true`; Explore, Plan and web-fetch skip it | "every level of the CLAUDE.md hierarchy the main conversation loads" |
+| Managed policy CLAUDE.md | yes, always | "loads only the managed policy…" |
+| Git status snapshot | yes, inside a repository; Explore and Plan skip it | "a snapshot Claude Code reads from your repository" |
+| Skills | only those named in its `skills` field; it can still call others through the Skill tool | "Preloaded skills" |
+| MCP tools | inherits the main conversation's | "Subagents inherit the built-in tools and MCP tools available in the main conversation, narrowed by two filters" |
+| Output style | no | "your output style doesn't shape its responses" |
+| Hooks from settings and plugins | yes | "Hooks on tool events from settings files, managed policy settings, and plugins all apply inside subagents" |
+| Fork (special mode) | inherits the whole conversation | "a fork, which inherits the parent conversation instead of starting fresh" |
+
+Back to the parent: only the subagent's final report. Its own tool calls stay in its own transcript, `<session>/subagents/agent-*.jsonl`. This was seen in the live run of 14.12; the fork wording in SA says the same: "only its final result comes back".
+
+cache-cliff:clean-worker: `omitClaudeMd: true`, tools Read/Grep/Glob/Bash/Write/WebFetch/WebSearch, no SendMessage, so no sibling roster.
+- It still gets: its own system prompt plus environment details, the task, managed policy CLAUDE.md, a git status snapshot inside a repository, MCP tools, and plugin hooks.
+- A plugin agent cannot set `hooks`, `mcpServers` or `permissionMode`: "ignored when loading agents from a plugin" (SA).
+
+## 2. By chat type
+
+| Chat type | Plugin subagents load? | What they inherit | Source / status |
+|---|---|---|---|
+| Claude Code CLI (terminal, IDE) | yes | as in section 1 | SA; checked live 14.12: clean-worker ran and returned the path and a summary |
+| Claude Desktop, Code tab | yes, same engine and `~/.claude` | as in section 1 | PS: Claude Code "Loads"; not checked live |
+| Cloud sessions (claude.ai/code) | yes, from plugins enabled on your claude.ai account | as in section 1; repository CLAUDE.md is loaded | PJ: "enable them for your claude.ai account… and the cloud threads that Claude starts load them"; not checked |
+| Claude project threads (cloud) | as cloud sessions; repository agents also load | as in section 1. Repository `.claude/settings.json` hooks and `env` are not applied | PJ: "Cloud threads can load each repository's skills, agents, and commands"; "Hooks in .claude/settings.json: Not run". Whether plugin hooks run: not stated, not checked |
+| Project thread run on your computer (Remote Control) | yes, from your machine | as in section 1 | PJ: "uses what's installed there"; this session runs that way |
+| Cowork | yes | not detailed in the docs | PS: Agents "Loads"; not checked |
+| claude.ai chat | no | — | PS: "Ignored, except in a conversation with the unified Claude experience" |
+
+## 3. Built-in agents (SA, "Built-in subagents")
+
+All built-in agents: "Each inherits the parent conversation's permission rules; most run with a restricted tool set." All are non-fork: no conversation history, final report only.
+
+| Agent | What it does | Default model | Tools | CLAUDE.md and git status |
+|---|---|---|---|---|
+| Explore | "file discovery, code search, codebase exploration" | the parent's model; when the parent runs Fable, Opus on subscription, Console or gateway | "includes Bash and MCP tools; excludes Edit, Write, and NotebookEdit" | skipped ("start without your CLAUDE.md files and the git status snapshot") |
+| Plan | "designing implementation plans" in plan mode | the parent's | same as Explore | skipped |
+| general-purpose | "complex research, multi-step operations, code modifications" | the parent's | "every tool available to subagents" | loaded |
+| claude | catch-all "When a task doesn't fit a more specialized agent"; also the default agent of a background session | "None of its own; follows the model order" | every tool available to subagents | loaded (not stated otherwise) |
+| statusline-setup | runs on `/statusline` | Sonnet | not listed | not stated |
+| claude-code-guide | questions about Claude Code | Haiku | not listed | not stated |
+| web-fetch | reads web pages where enabled | Haiku, or the parent's model when it can't use Haiku | WebFetch | skipped ("The built-in Explore, Plan, and web-fetch agents skip this") |
+
+Turning them off:
+- `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1` removes Explore and Plan.
+- A deny rule removes a single agent.
+- `Agent` in `permissions.deny` removes all of them.

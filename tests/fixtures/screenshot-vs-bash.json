@@ -63,7 +63,8 @@
   "nudges": 1,
   "rules": 1,
   "contains": [
-   "Bash result"
+   "characters omitted",
+   "Full output:"
   ],
   "not_contains": [
    "Read result"
