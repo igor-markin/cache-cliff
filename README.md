@@ -1,4 +1,4 @@
-![cache-cliff: know when your Claude Code session costs more than starting fresh](assets/banner.svg)
+![cache-cliff: know when a fresh Claude Code session is cheaper. Cost per step in a real Opus 5.5 session: step 185 cost $2.30 vs $0.17 after the cache expired](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
