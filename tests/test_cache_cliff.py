@@ -766,7 +766,7 @@ class StatsWithoutTranscript(unittest.TestCase):
         now = 1797244800.0
         line = cc.stats_line({'transcript_path': ''}, S, {'chars': 22000, 'last': now, 'model': 'claude-opus-5-5'}, now=now, env={})
         self.assertRegex(line, r'^🧗 ESTIMATE \(no transcript\) 102,866 tokens · compacts at 400,000 \(auto\), 26% used · window 1,000,000 · cache warm until \d\d:\d\d( UTC)? · '
-                               r'next 10: \$0\.28 here / \$0\.61 fresh$')
+                               r'next 10: \$0\.32 here / \$0\.89 fresh$')
         self.assertNotIn('this turn', line)
         self.assertNotIn('session', line)
 
@@ -787,7 +787,7 @@ class StatsWithoutTranscript(unittest.TestCase):
         # 14.12 Projects: made at the prompt (14:35) as "cache till 14:40", read at 14:47 with the warm price
         now = 1797244800.0
         st = {'chars': 400000, 'last': now, 'model': 'claude-opus-5-5'}
-        s = dict(S, stats_style='short', time_zone='Asia/Jerusalem')
+        s = dict(S, stats_style='short', time_zone='Asia/Jerusalem', cache_ttl_minutes=5)
         warm = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={})
         line = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={}, in_reply=True)
         self.assertRegex(line, r'^🧗 Est\. \d+K/\d+K \(\d+%\) · cache 5 min, then cold · 10 steps \$[\d.]+ · new \$[\d.]+$')
@@ -799,10 +799,10 @@ class StatsWithoutTranscript(unittest.TestCase):
     def test_in_reply_keeps_warm_price_with_1h_ttl(self):
         now = 1797244800.0
         st = {'chars': 400000, 'last': now, 'model': 'claude-opus-5-5'}
-        s = dict(S, stats_style='short', cache_ttl_minutes=60)
+        s = dict(S, stats_style='short')     # no transcript: the subscription default, 1 hour
         warm = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={})
         line = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={}, in_reply=True)
-        self.assertIn('cache 60 min, then cold', line)
+        self.assertRegex(line, r' · cache till \d\d:\d\d( UTC)? or later · ')
         self.assertEqual(line.split(' · ', 2)[2], warm.split(' · ', 2)[2])
 
     def test_payoff_after_one_step_is_singular(self):

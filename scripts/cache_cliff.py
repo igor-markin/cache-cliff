@@ -190,6 +190,7 @@ DEFAULTS = {
         'cache_warm': 'cache warm until {until}',
         'cache_expired': 'cache expired',
         'cache_ttl': 'cache lives {ttl} min, then re-written',
+        'cache_from': 'cache warm until {until} or later',
         'turn': 'this turn {usd}',
         'session': 'session {usd}',
         'unpriced': ' (+{n} without a list price)',
@@ -202,6 +203,7 @@ DEFAULTS = {
         'short_cache_warm': 'cache till {until}',
         'short_cache_expired': 'cache expired',
         'short_cache_ttl': 'cache {ttl} min, then cold',
+        'short_cache_from': 'cache till {until} or later',
         'short_next': '{steps} steps {stay} · new {fresh}',
         'short_pending': 'cost after 1st reply',
         'short_compacted': 'compacted',
@@ -218,7 +220,7 @@ DEFAULTS = {
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
     'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
-    'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
+    'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else 5; without a transcript 60 (subscription default)
     # --- Documented by Anthropic ---
     'compact_window': 0,        # 0 = detected from CLAUDE_CODE_AUTO_COMPACT_WINDOW, autoCompactWindow settings, or auto
     'auto_compact_tokens': 400_000,   # "auto" on current 1M models (Claude Code 2.1.334 changelog)
@@ -1260,7 +1262,8 @@ def fmt_stats(s, d):
     sh = 'short_' if style == 'short' else ''
     parts = {'context': head,
              'compacted': piece(s, sh + 'compacted', time=d['compacted']) if d.get('compacted') else '',
-             'cache': piece(s, sh + 'cache_ttl', ttl=d['ttl']) if d.get('in_reply')
+             'cache': (piece(s, sh + 'cache_from', until=d['until']) if d['ttl'] >= 60 else piece(s, sh + 'cache_ttl', ttl=d['ttl']))
+             if d.get('in_reply')
              else piece(s, sh + 'cache_warm', until=d['until']) if d['warm'] else piece(s, sh + 'cache_expired'),
              'turn': piece(s, 'turn', usd=fmt_money(d['turn'], s)) if d['turn'] is not None else '',
              'session': piece(s, 'session', usd=fmt_money(d['total'], s))
@@ -1304,7 +1307,10 @@ def estimate(s, st):
     S = s['fresh_start_tokens'] or s['estimate_start_tokens']
     k = s.get('estimate_calibration') or 1.0
     c = int(k * (S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0)))
-    return c, S, s['miss_rate'] or s['estimate_miss_rate'], s['cache_ttl_minutes'] or 5, st.get('model') or 'unknown'
+    # No transcript shows the cache writes here. Claude Code requests the 1-hour TTL for the main conversation on a
+    # Claude subscription within plan usage (code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets);
+    # Claude Projects threads run on the person's subscription. Set cache_ttl_minutes to 5 for an API key or usage credits.
+    return c, S, s['miss_rate'] or s['estimate_miss_rate'], s['cache_ttl_minutes'] or 60, st.get('model') or 'unknown'
 
 
 def decide(ev, s, now=None, state=None, env=os.environ):
@@ -1460,8 +1466,9 @@ def stats_line(ev, s, st, now=None, env=os.environ, in_reply=False):
     """One line after each reply: context vs the compaction point and window, cache expiry time, this turn's and
     the session's cost at list prices (subagents included), and the two sums for the next steps.
     in_reply: the line is made at the prompt but read after the reply, minutes later (Projects, 14.12: made 14:35
-    as "cache till 14:40", read 14:47). So it shows the TTL instead of a clock time, and with a 5-minute TTL it
-    prices the next steps with a cold first step, since the person's next message usually comes after it."""
+    as "cache till 14:40", read 14:47). Each call in the reply renews the cache, so prompt time + TTL is the earliest
+    expiry: with a 1-hour TTL it shows that time as "or later"; with a 5-minute TTL, which usually runs out before
+    the person reads the line, it shows the TTL and prices the next steps with a cold first step."""
     now = now or time.time()
     path = ev.get('transcript_path') or ''
     if not s.get('stats_line'): return None

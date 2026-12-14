@@ -129,7 +129,7 @@ On every prompt (`UserPromptSubmit`) the hook reads your session transcript and 
 | `S` | context of a fresh session | first model call of this session (or your setting) |
 | `H` | handoff note you carry over | setting, default 4k |
 | `miss` | share re-written per warm step | this session's cache writes ÷ (reads + writes) |
-| `ttl` | cache lifetime | 60 min if 1-hour cache writes are seen, else 5 min |
+| `ttl` | cache lifetime | 60 min if 1-hour cache writes are seen, else 5 min; without a transcript (Claude Projects) 60 min, Claude Code's default for the main conversation on a subscription ([prompt caching](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)) |
 | `N` | steps you still expect | setting, default 10 |
 
 Prices are Anthropic list prices per model: `r` = cache hit ÷ input, `w` = cache write ÷ input.
@@ -193,7 +193,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `fresh_start_tokens` | `0` | `S`; `0` = the first model call of this session. Required for the no-transcript estimate |
 | `miss_rate` | `0` | `0` = measured from this session |
 | `miss_rate_min_calls` | `10` | no hint until the session has this many model calls to measure the miss rate |
-| `cache_ttl_minutes` | `0` | `0` = 60 if 1h cache writes are in the transcript, else 5 (Anthropic's default) |
+| `cache_ttl_minutes` | `0` | `0` = 60 if 1h cache writes are in the transcript, else 5 (Anthropic's default); without a transcript (Claude Projects) 60, because Claude Code requests the 1-hour TTL for the main conversation on a Claude subscription within plan usage. Set `5` there if you pay with an API key or usage credits |
 | `remind_every_tokens` | `50000` | hint again only after this much growth |
 | `min_context_tokens` | `30000` | stay quiet below this |
 | `min_saving_pct` | `20` | hint only when a fresh session is at least this % cheaper over the next `steps_ahead` steps; `0` = any saving |
@@ -212,7 +212,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
 | `stats_line` | `true` | after each reply: context vs window, cache expiry time, this turn's and the session's cost, next-steps sums |
 | `stats_style` | `auto` | `full`, or `short` for chat (`Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02`); `auto`: short in Claude Projects |
-| `stats_in_reply` | `auto` | `on`: at each prompt Claude also gets the stats line (as of the prompt) and ends its reply with it; since it is read after the reply, it shows the cache TTL instead of a clock time (`cache 5 min, then cold`) and, with a 5-minute TTL, prices the next steps as if the cache expired, for surfaces that do not show hook messages; `off`: never; `auto`: on in Claude Projects threads, where the Stop hook line is not shown (measured 2026-12-14) |
+| `stats_in_reply` | `auto` | `on`: at each prompt Claude also gets the stats line (as of the prompt) and ends its reply with it; since it is read after the reply, with a 1-hour TTL it shows the earliest expiry (`cache till 16:02 or later`), and with a 5-minute TTL it shows `cache 5 min, then cold` and prices the next steps as if the cache expired, for surfaces that do not show hook messages; `off`: never; `auto`: on in Claude Projects threads, where the Stop hook line is not shown (measured 2026-12-14) |
 | `stats_in_reply_text` | see [formats](docs/formats.md#stats-line) | the instruction that carries the line; `{line}` is filled in |
 | `output_prices` | `{}` | add or override output prices, `{"model-id": usd}` or tiers |
 | `output_diet` | `true` | session-start rule and big-output nudge |
