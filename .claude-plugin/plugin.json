@@ -1,7 +1,7 @@
 {
   "name": "cache-cliff",
   "displayName": "cache-cliff",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Know when your long Claude Code session costs more than starting fresh. Prompt-cache-aware break-even hint on every prompt.",
   "author": {
     "name": "Igor Markin",
