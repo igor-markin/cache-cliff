@@ -5,18 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Fixed
-- `stats_in_reply_text`: the line goes once per turn, at the end of the last message only (14.12: a turn with two messages repeated the same line).
-
 ## [0.2.3] — 2026-12-14
 
 ### Fixed
+- `stats_in_reply_text`: the line goes once per turn, at the end of the last message only (14.12: a turn with two messages repeated the same line).
 - Projects stats line: before the model is known (first prompt) it shows `cost after the first reply` instead of prices for `default_model` (14.12: $0.25 on the first turn, $0.01 on the next, Haiku). The time is marked ` UTC` when no `time_zone` is set and the system runs in UTC.
 
 ### Added
 - `stats_style` (`auto` = `short` in Projects): `🧗 Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02`.
 - `stats_in_reply` (`auto` = on in Claude Projects): at each prompt Claude gets the stats line and ends its reply with it. Projects does not show the Stop hook's `systemMessage`: measured 2026-12-14, the hook ran (`stop` logged at 11:23:32Z, v0.2.2) and its line was not shown under the reply.
-- `time_zone`: IANA zone for the cache expiry time in the stats line; cloud containers run in UTC.
+- `time_zone`: IANA zone for the cache expiry time in the stats line, also a plugin option; cloud containers run in UTC.
 
 ### Documentation
 - docs/subagents.md: why clean-worker keeps WebFetch and WebSearch, the read-only residual risk where a proxy adds credentials, and how to deny hosts.
