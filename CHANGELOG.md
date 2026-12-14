@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - clean-worker: the result file is created from `templates/worker-result.md` at SubagentStart and checked after every edit; the reply (`File: <path>` + at most 5 lines) is checked at SubagentStop.
 - Every user-facing text, size and format is a setting (hint pieces, nudge, block text, rule, worker note, trim marker and sizes, stats and status line parts and texts, time and money format, compaction defaults, state folder). docs/formats.md documents each format; golden tests assert each; `checked()` refuses to emit a malformed output.
 - `schemas/cache-cliff.schema.json`; settings from files, plugin options and environment are validated on load, invalid ones are ignored and reported at session start and in `/cache-cliff:settings`.
+- Every hook output goes through `emit`, which checks it against the documented hook output shape before printing; the settings report and the handoff instruction are checked too.
 - `echo_tools`: Write/Edit output is no longer counted or nudged (Claude sees only a short confirmation).
 - docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
 - `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.

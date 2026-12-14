@@ -852,15 +852,58 @@ LOG_FORMATS = {   # log_file lines: fixed, machine-readable, space-separated key
 PLACEHOLDER = re.compile(r'\{[A-Za-z_][A-Za-z0-9_]*\}')
 
 
-def checked(s, what, value, setting, one_line=False):
+def checked(s, what, value, setting, one_line=False, shows_templates=False):
     """Runtime format check before anything is emitted: a non-empty string, no unfilled {field}, one line where
     the format is one line. A malformed value is never emitted: the format error message is, naming the setting."""
     problem = None
     if not isinstance(value, str) or not value.strip(): problem = 'it is empty'
-    elif PLACEHOLDER.search(value): problem = f'it has the unfilled field {PLACEHOLDER.search(value).group(0)}'
+    elif not shows_templates and PLACEHOLDER.search(value): problem = f'it has the unfilled field {PLACEHOLDER.search(value).group(0)}'
     elif one_line and '\n' in value.strip(): problem = 'it must be one line'
     if problem is None: return value
     return text(s, 'format_error_text', what=what, problem=problem, setting=setting)
+
+
+HOOK_FIELDS = {   # what each hook may return, per https://code.claude.com/docs/en/hooks (the events cache-cliff uses)
+    'SessionStart': {'additionalContext'},
+    'UserPromptSubmit': {'additionalContext'},
+    'PostToolUse': {'additionalContext', 'updatedToolOutput'},
+    'SubagentStart': {'additionalContext'},
+    'Stop': set(),
+    'SubagentStop': set(),
+}
+DECISION_EVENTS = {'UserPromptSubmit', 'PostToolUse', 'Stop', 'SubagentStop'}
+
+
+def hook_output_problems(event, out):
+    """Why a hook's JSON output does not match the documented shape for its event, or None."""
+    if not isinstance(out, dict) or not out: return 'it must be a non-empty JSON object'
+    extra = set(out) - {'systemMessage', 'decision', 'reason', 'hookSpecificOutput'}
+    if extra: return 'unknown top-level fields ' + ', '.join(sorted(extra))
+    for k in ('systemMessage', 'reason'):
+        if k in out and not (isinstance(out[k], str) and out[k].strip()): return k + ' must be non-empty text'
+    if 'decision' in out:
+        if event not in DECISION_EVENTS: return 'decision is not allowed for ' + event
+        if out['decision'] != 'block' or 'reason' not in out: return 'decision must be "block" with a reason'
+    h = out.get('hookSpecificOutput')
+    if h is not None:
+        if not isinstance(h, dict) or h.get('hookEventName') != event: return 'hookSpecificOutput.hookEventName must be ' + event
+        extra = set(h) - {'hookEventName'} - HOOK_FIELDS.get(event, set())
+        if extra: return 'hookSpecificOutput fields not allowed for ' + event + ': ' + ', '.join(sorted(extra))
+        if 'additionalContext' in h and not (isinstance(h['additionalContext'], str) and h['additionalContext'].strip()):
+            return 'additionalContext must be non-empty text'
+        u = h.get('updatedToolOutput')
+        if u is not None and not (isinstance(u, dict) and isinstance(u.get('stdout'), str) and isinstance(u.get('stderr'), str)):
+            return 'updatedToolOutput must keep the Bash shape (stdout and stderr text)'
+    return None
+
+
+def emit(event, out, s=DEFAULTS):
+    """The only way a hook prints: the JSON output is checked against the documented shape first. A malformed
+    output is never printed; the user is told instead (format_error_text)."""
+    bad = hook_output_problems(event, out)
+    if bad:
+        out = {'systemMessage': text(s, 'format_error_text', what=event + ' output', problem=bad, setting='(code)')}
+    print(json.dumps(out, ensure_ascii=False))
 
 
 def fmt_log(key, **kw):
@@ -1134,13 +1177,14 @@ def main():
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
         STATE_DIR = state_dir(load_settings())
         if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin; argv[2] = session id
-            print(handoff_prompt(load_settings(), sys.argv[2] if len(sys.argv) > 2 else ''))
+            s = load_settings()
+            print(checked(s, 'handoff instruction', handoff_prompt(s, sys.argv[2] if len(sys.argv) > 2 else ''), 'handoff_prompt'))
             return
         if mode == 'schema':                    # writes schemas/cache-cliff.schema.json
             print(json.dumps(config_schema(), indent=2, ensure_ascii=False))
             return
         if mode == 'settings':                  # for the /cache-cliff:settings skill; no stdin
-            print(fmt_settings_report())
+            print(checked(load_settings(), 'settings report', fmt_settings_report(), '(code)', shows_templates=True))
             return
         ev = json.load(sys.stdin)
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
@@ -1156,19 +1200,19 @@ def main():
                 s, 'config_error_text', errors='; '.join(CONFIG_ERRORS)), 'config_error_text')
             if s.get('output_diet'):
                 out['hookSpecificOutput'] = {'hookEventName': 'SessionStart', 'additionalContext': diet_rule(s)}
-            if out: print(json.dumps(out, ensure_ascii=False))
+            if out: emit('SessionStart', out, s)
             return
         if mode == 'worker-start':              # SubagentStart, matcher ^cache-cliff:clean-worker$
             s = load_settings()
             ctx_ = worker_start(ev, s, st, now)
             save_state(sid, st)
-            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}},
-                             ensure_ascii=False))
+            emit('SubagentStart', {'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}}, s)
             return
         if mode == 'worker-stop':               # SubagentStop, matcher ^cache-cliff:clean-worker$
-            out = check_worker_stop(ev, load_settings(), st)
+            s = load_settings()
+            out = check_worker_stop(ev, s, st)
             save_state(sid, st)
-            if out: print(json.dumps(out, ensure_ascii=False))
+            if out: emit('SubagentStop', out, s)
             return
         if mode == 'statusline':                # Claude Code status line: read-only, prints one line
             print(statusline(ev, load_settings()))
@@ -1178,7 +1222,7 @@ def main():
             verdict = check_written(ev, s, st)
             if verdict:
                 save_state(sid, st)
-                print(json.dumps(verdict, ensure_ascii=False))
+                emit('PostToolUse', verdict, s)
                 return
             trimmed = trim_output(ev, st, s, sid)
             if trimmed is not None:                 # Claude sees the shortened output; count what it sees
@@ -1189,19 +1233,17 @@ def main():
             nudge = None if trimmed is not None else diet_nudge(ev, st, s, m_out[0])   # text only, never images
             save_state(sid, st)
             if trimmed is not None:
-                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
-                                                         'updatedToolOutput': trimmed}}, ensure_ascii=False))
+                emit('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'updatedToolOutput': trimmed}}, s)
                 return
             if nudge:
-                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
-                                                         'additionalContext': nudge}}, ensure_ascii=False))
+                emit('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': nudge}}, s)
             return
         if mode == 'stop':
             s = load_settings()
             tally(st, measure_size(ev.get('last_assistant_message'), s), now)
             save_state(sid, st)
             line = stats_line(ev, s, st, now)
-            if line: print(json.dumps({'systemMessage': line}, ensure_ascii=False))
+            if line: emit('Stop', {'systemMessage': line}, s)
             return
         s = load_settings()
         st['prev_last'] = st.get('last')
@@ -1220,7 +1262,7 @@ def main():
             except OSError: pass
         if not msg: return
         if block:
-            print(json.dumps({'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'block_text'), 'block_text')}, ensure_ascii=False))
+            emit('UserPromptSubmit', {'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'block_text'), 'block_text')}, s)
             return
         show = s['show_to']
         if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'
@@ -1228,7 +1270,7 @@ def main():
         if show in ('user', 'both'): out['systemMessage'] = msg
         if show in ('model', 'both'):
             out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': msg}
-        print(json.dumps(out, ensure_ascii=False))
+        emit('UserPromptSubmit', out, s)
     except Exception:
         pass   # a hint is never worth a broken prompt
 

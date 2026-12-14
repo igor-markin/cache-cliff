@@ -119,7 +119,7 @@ class RuntimeCheck(unittest.TestCase):
 
 # Functions allowed to build text with f-strings, and why. Everything else must call a formatter.
 ALLOWED = {
-    'formatter': {'fmt_hint', 'fmt_nudge', 'fmt_trim_marker', 'fmt_stats', 'fmt_status', 'fmt_money', 'fmt_settings_report', 'checked'},
+    'formatter': {'hook_output_problems', 'fmt_hint', 'fmt_nudge', 'fmt_trim_marker', 'fmt_stats', 'fmt_status', 'fmt_money', 'fmt_settings_report', 'checked'},
     'validator message': {'validate_doc', 'check_reply', 'config_problems', 'load_settings_sources'},
     'file name or path': {'handoff_path', 'worker_path', 'template_path', 'doc_kind', 'handoff_prompt', 'trim_output'},
 }
@@ -149,3 +149,44 @@ class Audit(unittest.TestCase):
         with open(os.path.join(ROOT, 'scripts', 'cache_cliff.py')) as f: src = f.read()
         for k in [k for k, v in cc.DEFAULTS.items() if k.endswith(('_text', '_marker', '_prompt', '_rule', '_note'))]:
             self.assertRegex(src, r"'%s'\)|'%s'," % (k, k), k)
+
+
+class HookOutput(unittest.TestCase):
+    def test_documented_shapes_pass(self):
+        ok = [('SessionStart', {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': 'x'}, 'systemMessage': 'y'}),
+              ('UserPromptSubmit', {'decision': 'block', 'reason': 'r'}),
+              ('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'updatedToolOutput': {'stdout': 'a', 'stderr': ''}}}),
+              ('SubagentStop', {'decision': 'block', 'reason': 'r'}),
+              ('Stop', {'systemMessage': 'line'})]
+        for ev, out in ok: self.assertIsNone(cc.hook_output_problems(ev, out), ev)
+
+    def test_malformed_shapes_are_refused(self):
+        bad = [('Stop', {}, 'non-empty JSON object'),
+               ('Stop', {'systemMessage': ''}, 'systemMessage must be non-empty'),
+               ('SessionStart', {'decision': 'block', 'reason': 'r'}, 'decision is not allowed for SessionStart'),
+               ('UserPromptSubmit', {'decision': 'block'}, 'with a reason'),
+               ('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'Stop', 'additionalContext': 'x'}}, 'must be PostToolUse'),
+               ('UserPromptSubmit', {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'updatedToolOutput': {}}}, 'not allowed for UserPromptSubmit'),
+               ('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'updatedToolOutput': {'stdout': 1}}}, 'Bash shape'),
+               ('Stop', {'foo': 1}, 'unknown top-level fields foo')]
+        for ev, out, why in bad: self.assertIn(why, cc.hook_output_problems(ev, out), (ev, out))
+
+    def test_emit_prints_an_error_instead_of_a_malformed_output(self):
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): cc.emit('Stop', {'systemMessage': ''})
+        self.assertEqual(json.loads(buf.getvalue()), {'systemMessage':
+            'cache-cliff: the Stop output was not shown because it is malformed: systemMessage must be non-empty text. Check the setting (code).'})
+
+    def test_command_modes_print_valid_text(self):
+        import subprocess
+        d = tempfile.mkdtemp()
+        env = dict(os.environ, HOME=d, CLAUDE_PROJECT_DIR=d)
+        for mode in ('settings', 'handoff-prompt'):
+            out = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'cache_cliff.py'), mode], env=env,
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+            self.assertFalse(out.startswith('cache-cliff: the '), out[:200])
+            self.assertTrue(out.strip(), mode)
+        out = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'cache_cliff.py'), 'schema'], env=env,
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+        self.assertEqual(json.loads(out), json.loads(json.dumps(cc.config_schema())))
