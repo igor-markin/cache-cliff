@@ -442,6 +442,42 @@
       "type": "number",
       "default": 0
     },
+    "trim_min_chars": {
+      "type": "number",
+      "default": 4000
+    },
+    "trim_skip_commands": {
+      "type": "array",
+      "default": [
+        "cat",
+        "head",
+        "tail",
+        "sed",
+        "nl",
+        "less",
+        "more",
+        "bat"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "trim_signal_lines": {
+      "type": "number",
+      "default": 40
+    },
+    "trim_signal_pattern": {
+      "type": "string",
+      "default": "error|fail|exception|traceback|panic|fatal|denied|not found|no such|warn|assert|cannot|can\\'t|unable|refused|timed? ?out|exit code|segfault|✗|✘"
+    },
+    "trim_signal_header": {
+      "type": "string",
+      "default": "[cache-cliff: lines from the omitted part that look like errors or warnings, by line number:]"
+    },
+    "trim_collapse_min": {
+      "type": "number",
+      "default": 3
+    },
     "trim_marker": {
       "type": "string",
       "default": "[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines you need with {search}.]"

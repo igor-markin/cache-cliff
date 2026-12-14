@@ -352,7 +352,7 @@ class ContextAndTrim(unittest.TestCase):
 
     def test_trim_saves_whole_output(self):
         d = tempfile.mkdtemp()
-        s = dict(S, trim_big_output=True, output_dir=d)
+        s = dict(S, trim_big_output=True, output_dir=d, trim_collapse_min=0)
         out = ''.join(f'line {i}\n' for i in range(5000))
         r = cc.trim_output(self.bash(out, 'warn'), {}, s, 'sess/../x')
         self.assertLessEqual(len(r['stdout']), 3000 + 300)
@@ -367,6 +367,45 @@ class ContextAndTrim(unittest.TestCase):
         s = dict(S, trim_big_output=True, output_dir=tempfile.mkdtemp())
         self.assertIsNone(cc.trim_output(self.bash('short'), {}, s, 's'))
         self.assertIsNone(cc.trim_output(dict(self.bash('x' * 50_000), tool_name='Read'), {}, s, 's'))
+
+    def test_trim_keeps_error_lines_from_the_middle(self):
+        # Replay 2026-12-14 (1,093 sessions): head + tail alone kept 20% of error-like lines of cut outputs.
+        s = dict(S, output_dir=tempfile.mkdtemp())
+        lines = [f'ok {w}' for w in ('alpha', 'beta', 'gamma') * 400]
+        lines[600] = 'FAILED tests/t.py::test_b - AssertionError'
+        out = '\n'.join(lines)
+        r = cc.trim_output(self.bash(out), {}, s, 's')['stdout']
+        self.assertIn(S['trim_signal_header'], r)
+        self.assertIn('\n601: FAILED tests/t.py::test_b - AssertionError\n', r)
+        self.assertNotIn(S['trim_signal_header'], cc.trim_output(self.bash(out), {}, dict(s, trim_signal_lines=0), 's')['stdout'])
+
+    def test_trim_caps_error_lines(self):
+        s = dict(S, output_dir=tempfile.mkdtemp(), trim_signal_lines=4, trim_collapse_min=0)
+        out = ''.join(f'{"error" if i % 10 == 0 else "fine"} {chr(97 + i % 26)}{i}\n' for i in range(3000))
+        r = cc.trim_output(self.bash(out), {}, s, 's')['stdout']
+        mid = r.split(S['trim_signal_header'])[1]
+        self.assertEqual(mid.count(': error'), 4)
+        self.assertIn('…', mid)
+
+    def test_trim_collapses_similar_lines(self):
+        s = dict(S, output_dir=tempfile.mkdtemp())
+        out = 'start\n' + ''.join(f'Downloading {i}%\n' for i in range(3000)) + 'done\n'
+        r = cc.trim_output(self.bash(out), {}, s, 's')['stdout']
+        self.assertIn('Downloading 0%  (x3000 similar lines, last: Downloading 2999%)', r)
+        self.assertTrue(r.startswith('start\n') and 'done' in r and 'Full output:' in r)
+
+    def test_trim_threshold_and_file_reads(self):
+        s = dict(S, output_dir=tempfile.mkdtemp())
+        mid = ''.join(f'{chr(97 + i % 26)}{i}\n' for i in range(900))
+        self.assertGreater(len(mid), 4000); self.assertLess(len(mid), 10000)
+        self.assertIsNotNone(cc.trim_output(self.bash(mid), {}, s, 's'))
+        self.assertIsNone(cc.trim_output(self.bash(mid), {}, dict(s, trim_min_chars=10000), 's'))
+        for cmd in ('cat a.log', 'cd /x && sed -n 1,900p f.py', 'FOO=1 /bin/cat f | cut -c1-80', 'git log; head -900 f'):
+            ev = dict(self.bash(mid), tool_input={'command': cmd})
+            self.assertIsNone(cc.trim_output(ev, {}, s, 's'), cmd)
+        for cmd in ('cat a.log && pytest -q', 'grep -rn x . | head', 'cd /x && python3 run.py'):
+            ev = dict(self.bash(mid), tool_input={'command': cmd})
+            self.assertIsNotNone(cc.trim_output(ev, {}, s, 's'), cmd)
 
     def test_trim_skips_output_claude_code_already_saved(self):
         # Live run 14.12: above ~30,000 characters Claude Code saves the output itself (persistedOutputPath)

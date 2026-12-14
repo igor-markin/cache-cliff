@@ -152,13 +152,17 @@ Examples:
 
 ## Trim marker
 
-For a Bash stream longer than `2 × keep`, where `keep` = `trim_keep_chars`, or `long_output_chars / 2` when that is 0, Claude sees:
+For a Bash stream longer than `2 × keep`, where `keep` = `trim_keep_chars`, or `long_output_chars / 2` when that is 0, ANSI codes and carriage-return progress are dropped, runs of `trim_collapse_min` or more lines that differ only in digits become one line, and Claude sees:
 
 ```text
 <first keep characters>
 [cache-cliff: 47,000 of 50,000 characters omitted. Full output: /path/s-1.txt. Read only the lines you need with the Grep tool (ripgrep) or rg.]
+[cache-cliff: lines from the omitted part that look like errors or warnings, by line number:]
+812: FAILED tests/test_x.py::test_y - AssertionError
 <last keep characters>
 ```
+
+The second header (`trim_signal_header`) and the numbered lines appear only when the omitted middle has lines matching `trim_signal_pattern`; at most `trim_signal_lines`, first and last halves with `…` between. Line numbers are those of the saved file. A collapsed run reads `<first line>  (x120 similar lines, last: <last line>)`. If collapsing alone makes the stream short enough, Claude sees all of it plus the marker line.
 
 The full output is saved as `<output_dir>/<session id>-<n>.txt`, with `--- stderr ---` between stdout and stderr.
 
