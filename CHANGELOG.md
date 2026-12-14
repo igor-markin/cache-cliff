@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Projects stats line: before the model is known (first prompt) it shows `cost after the first reply` instead of prices for `default_model` (14.12: $0.25 on the first turn, $0.01 on the next, Haiku). The time is marked ` UTC` when no `time_zone` is set and the system runs in UTC.
+
+### Added
+- `stats_style` (`auto` = `short` in Projects): `~92K tokens (18% of 500K) · cache warm until 13:35 · next 10: …`.
+
 ## [0.2.3] — 2026-12-14
 
 ### Added

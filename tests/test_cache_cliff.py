@@ -757,11 +757,24 @@ class StatsWithoutTranscript(unittest.TestCase):
     """Claude Projects threads have no transcript; the stats line used to return None there (measured 14.12)."""
     def test_estimated_line(self):
         now = 1797244800.0
-        line = cc.stats_line({'transcript_path': ''}, S, {'chars': 22000, 'last': now}, now=now, env={})
-        self.assertRegex(line, r'^🧗 ESTIMATE \(no transcript\) 102,866 tokens · cache warm until \d\d:\d\d · '
+        line = cc.stats_line({'transcript_path': ''}, S, {'chars': 22000, 'last': now, 'model': 'claude-opus-5-5'}, now=now, env={})
+        self.assertRegex(line, r'^🧗 ESTIMATE \(no transcript\) 102,866 tokens · compacts at 400,000 \(auto\), 26% used · window 1,000,000 · cache warm until \d\d:\d\d( UTC)? · '
                                r'next 10: \$0\.28 here / \$0\.61 fresh$')
         self.assertNotIn('this turn', line)
         self.assertNotIn('session', line)
+
+    def test_no_prices_before_the_model_is_known(self):
+        # 14.12 Projects: the first prompt was priced as Opus ($0.25), the next as Haiku ($0.01)
+        now = 1797244800.0
+        line = cc.stats_line({'transcript_path': ''}, S, {'chars': 22000, 'last': now}, now=now, env={})
+        self.assertTrue(line.endswith(' · cost after the first reply'), line)
+        self.assertNotIn('$', line)
+
+    def test_short_style(self):
+        now = 1797244800.0
+        st = {'chars': 22000, 'last': now, 'model': 'claude-haiku-5-5'}
+        line = cc.stats_line({'transcript_path': ''}, dict(S, stats_style='short', time_zone='Asia/Jerusalem'), st, now=now, env={})
+        self.assertRegex(line, r'^🧗 ~\d+K tokens \(\d+% of \d+K\) · cache warm until \d\d:\d\d · next 10: \$[\d.]+ here / \$[\d.]+ fresh$')
 
     def test_off_or_nothing_counted(self):
         ev, now = {'transcript_path': ''}, 1797244800.0

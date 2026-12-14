@@ -122,6 +122,15 @@
       "type": "boolean",
       "default": true
     },
+    "stats_style": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "full",
+        "short"
+      ]
+    },
     "stats_in_reply": {
       "type": "string",
       "default": "auto",
@@ -444,6 +453,8 @@
         "unpriced": " (+{n} without a list price)",
         "subagents": "subagents {n} ({kinds}) {usd}",
         "next": "next {steps}: {stay} here / {fresh} fresh",
+        "price_pending": "cost after the first reply",
+        "short_context": "~{tokens}K tokens ({pct} of {compact}K)",
         "status_context": "{tokens}",
         "status_compacts": " / {compact} until compaction ({pct})",
         "status_cache": "cache {cache}",
@@ -492,6 +503,12 @@
           "type": "string"
         },
         "next": {
+          "type": "string"
+        },
+        "price_pending": {
+          "type": "string"
+        },
+        "short_context": {
           "type": "string"
         },
         "status_context": {
