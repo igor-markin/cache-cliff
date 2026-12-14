@@ -774,7 +774,7 @@ class StatsWithoutTranscript(unittest.TestCase):
         now = 1797244800.0
         st = {'chars': 22000, 'last': now, 'model': 'claude-haiku-5-5'}
         line = cc.stats_line({'transcript_path': ''}, dict(S, stats_style='short', time_zone='Asia/Jerusalem'), st, now=now, env={})
-        self.assertRegex(line, r'^🧗 ~\d+K tokens \(\d+% of \d+K\) · cache warm until \d\d:\d\d · next 10: \$[\d.]+ here / \$[\d.]+ fresh$')
+        self.assertRegex(line, r'^🧗 Est\. \d+K/\d+K \(\d+%\) · cache till \d\d:\d\d · 10 steps \$[\d.]+ · new \$[\d.]+$')
 
     def test_off_or_nothing_counted(self):
         ev, now = {'transcript_path': ''}, 1797244800.0
