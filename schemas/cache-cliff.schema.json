@@ -1,0 +1,508 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/igor-markin/cache-cliff/blob/main/schemas/cache-cliff.schema.json",
+  "title": "cache-cliff settings",
+  "type": "object",
+  "properties": {
+    "steps_ahead": {
+      "type": "number",
+      "default": 10
+    },
+    "handoff_tokens": {
+      "type": "number",
+      "default": 4000
+    },
+    "remind_every_tokens": {
+      "type": "number",
+      "default": 50000
+    },
+    "min_context_tokens": {
+      "type": "number",
+      "default": 30000
+    },
+    "reset_ratio": {
+      "type": "number",
+      "default": 0.5
+    },
+    "miss_rate_min_calls": {
+      "type": "number",
+      "default": 10
+    },
+    "on_hint": {
+      "type": "string",
+      "default": "remind",
+      "enum": [
+        "remind",
+        "block"
+      ]
+    },
+    "block_on": {
+      "type": "string",
+      "default": "any_hint",
+      "enum": [
+        "any_hint",
+        "cache_expired"
+      ]
+    },
+    "show_to": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "user",
+        "model",
+        "both"
+      ]
+    },
+    "surface": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "cli",
+        "project"
+      ]
+    },
+    "default_model": {
+      "type": "string",
+      "default": "claude-opus-5-5"
+    },
+    "output_diet": {
+      "type": "boolean",
+      "default": true
+    },
+    "long_output_chars": {
+      "type": "number",
+      "default": 3000
+    },
+    "big_tool_output_chars": {
+      "type": "number",
+      "default": 10000
+    },
+    "diet_remind_chars": {
+      "type": "number",
+      "default": 100000
+    },
+    "search_tool": {
+      "type": "string",
+      "default": "the Grep tool (ripgrep) or rg"
+    },
+    "echo_tools": {
+      "type": "array",
+      "default": [
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "diet_ignore_tools": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "trim_big_output": {
+      "type": "boolean",
+      "default": true
+    },
+    "output_dir": {
+      "type": "string",
+      "default": ""
+    },
+    "work_dir": {
+      "type": "string",
+      "default": ".claude/cache-cliff/work"
+    },
+    "stats_line": {
+      "type": "boolean",
+      "default": true
+    },
+    "advice_cli": {
+      "type": "string",
+      "default": "If the task is long: finish the current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. Short task left? Just finish here."
+    },
+    "advice_project": {
+      "type": "string",
+      "default": "If the task is long: finish the current action, write a short handoff (done / left / key files) and continue in a new thread with it. Short task left? Just finish here."
+    },
+    "handoff_prompt": {
+      "type": "string",
+      "default": "Write a handoff so a fresh session can continue this task without this conversation. Keep it under {handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, commands and links; Decisions and constraints; Open questions. Facts only, no history. cache-cliff created {handoff_file} with the required frontmatter and headers: fill it in with the Edit tool, keep every header exactly and in order, replace every \"<fill in\" placeholder, write \"none\" where there is nothing. cache-cliff checks the file after each edit and tells you what to fix{latest}. Reply with only the file path and the Next step line."
+    },
+    "handoff_template": {
+      "type": "string",
+      "default": ""
+    },
+    "handoff_file": {
+      "type": "string",
+      "default": "handoff-{date}-{time}-{session8}.md"
+    },
+    "handoff_latest_text": {
+      "type": "string",
+      "default": "; once it is valid, cache-cliff copies it to {path}"
+    },
+    "handoff_latest": {
+      "type": "string",
+      "default": "handoff-latest.md"
+    },
+    "log_file": {
+      "type": "string",
+      "default": ""
+    },
+    "handoff_required": {
+      "type": "array",
+      "default": [
+        "Goal",
+        "Next step"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "handoff_numbered": {
+      "type": "array",
+      "default": [
+        "Left"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "handoff_code": {
+      "type": "array",
+      "default": [
+        "Commands"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "handoff_one_line": {
+      "type": "array",
+      "default": [
+        "Next step"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "worker_template": {
+      "type": "string",
+      "default": ""
+    },
+    "worker_file": {
+      "type": "string",
+      "default": "result-{date}-{time}-{agent8}.md"
+    },
+    "worker_required": {
+      "type": "array",
+      "default": [
+        "Task",
+        "Result"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "worker_reply_max_lines": {
+      "type": "number",
+      "default": 5
+    },
+    "worker_reply_max_chars": {
+      "type": "number",
+      "default": 600
+    },
+    "validate_retries": {
+      "type": "number",
+      "default": 3
+    },
+    "worker_start_text": {
+      "type": "string",
+      "default": "cache-cliff: write your full result into {path}. It already has the required frontmatter and headers: keep them exactly and in order, and replace every \"<fill in\" placeholder (write \"none\" where there is nothing). Then reply with exactly \"File: {path}\" on the first line and at most {lines} summary lines ({chars} characters)."
+    },
+    "invalid_file_text": {
+      "type": "string",
+      "default": "cache-cliff: {path} does not match the {kind} format ({template}). Fix: {problems}"
+    },
+    "invalid_reply_text": {
+      "type": "string",
+      "default": "cache-cliff: your reply does not match the clean-worker format. Fix: {problems}"
+    },
+    "gave_up_text": {
+      "type": "string",
+      "default": "cache-cliff: {what} is still not in the required format after {n} attempts: {problems}"
+    },
+    "format_error_text": {
+      "type": "string",
+      "default": "cache-cliff: the {what} was not shown because it is malformed: {problem}. Check the setting {setting}."
+    },
+    "config_error_text": {
+      "type": "string",
+      "default": "cache-cliff: settings ignored: {errors}"
+    },
+    "state_dir": {
+      "type": "string",
+      "default": ""
+    },
+    "hint_text": {
+      "type": "string",
+      "default": "🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} handoff tokens (Anthropic list prices, {model}). {advice}"
+    },
+    "hint_cold_text": {
+      "type": "string",
+      "default": "The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. "
+    },
+    "hint_warm_text": {
+      "type": "string",
+      "default": " Cache {cache}."
+    },
+    "hint_share_text": {
+      "type": "string",
+      "default": ", {pct} of the {compact} tokens where Claude Code compacts ({source})"
+    },
+    "hint_measured_text": {
+      "type": "string",
+      "default": "measured from this session, cache miss {miss}"
+    },
+    "hint_estimate_text": {
+      "type": "string",
+      "default": "ESTIMATE, no transcript here: {calibration} × ({start} start tokens + counted characters / {chars_per_token} + {images} image tokens); measured error: {error}"
+    },
+    "hint_unsized_text": {
+      "type": "string",
+      "default": "; {n} attachment(s) of unknown size not included"
+    },
+    "estimate_error": {
+      "type": "string",
+      "default": "median 7.5%, p90 21%"
+    },
+    "cache_warm_text": {
+      "type": "string",
+      "default": "warm, {left} of {ttl} min left"
+    },
+    "cache_expired_text": {
+      "type": "string",
+      "default": "expired"
+    },
+    "diet_rule": {
+      "type": "string",
+      "default": "Keep this session cheap: every token in the context is re-read on every step. When an answer or a command output would be longer than {long} characters, write it to a file and put only a short summary and the file path in the chat. For long command output, redirect it to a file and read only the lines you need with {search}. Read a document in full only when its exact content matters."
+    },
+    "worker_note": {
+      "type": "string",
+      "default": " For a self-contained task with a long result, you can delegate it to the cache-cliff:clean-worker agent: give it the whole task and the work folder {work}; it returns only a file path and a short summary."
+    },
+    "nudge_text": {
+      "type": "string",
+      "default": "cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time write long output to a file and read only what you need with {search}; keep chat replies under {long} characters with a file link for the rest."
+    },
+    "block_text": {
+      "type": "string",
+      "default": " Your message was not sent (setting on_hint=block). Send it again to continue in this session."
+    },
+    "trim_keep_chars": {
+      "type": "number",
+      "default": 0
+    },
+    "trim_marker": {
+      "type": "string",
+      "default": "[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines you need with {search}.]"
+    },
+    "stats_parts": {
+      "type": "array",
+      "default": [
+        "context",
+        "cache",
+        "turn",
+        "session",
+        "subagents",
+        "next"
+      ],
+      "items": {
+        "type": "string",
+        "enum": [
+          "context",
+          "cache",
+          "turn",
+          "session",
+          "subagents",
+          "next"
+        ]
+      }
+    },
+    "stats_separator": {
+      "type": "string",
+      "default": " · "
+    },
+    "stats_texts": {
+      "type": "object",
+      "default": {
+        "prefix": "🧗 ",
+        "context": "{tokens} tokens",
+        "compacts": " · compacts at {compact}{source}, {pct} used",
+        "compacts_source": " ({source})",
+        "compact_off": " · window {compact}, {pct} used (auto-compact off)",
+        "window": " · window {window}",
+        "cache_warm": "cache warm until {until}",
+        "cache_expired": "cache expired",
+        "turn": "this turn {usd}",
+        "session": "session {usd}",
+        "unpriced": " (+{n} without a list price)",
+        "subagents": "subagents {n} ({kinds}) {usd}",
+        "next": "next {steps}: {stay} here / {fresh} fresh",
+        "status_context": "{tokens}",
+        "status_compacts": " / {compact} until compaction ({pct})",
+        "status_cache": "cache {cache}",
+        "status_next": " · next {steps}: {stay} here, {fresh} fresh",
+        "status_measuring": " · measuring ({have}/{need} calls)",
+        "status_waiting": "cache-cliff: waiting for the first model call"
+      },
+      "properties": {
+        "prefix": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "compacts": {
+          "type": "string"
+        },
+        "compacts_source": {
+          "type": "string"
+        },
+        "compact_off": {
+          "type": "string"
+        },
+        "window": {
+          "type": "string"
+        },
+        "cache_warm": {
+          "type": "string"
+        },
+        "cache_expired": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "unpriced": {
+          "type": "string"
+        },
+        "subagents": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "status_context": {
+          "type": "string"
+        },
+        "status_compacts": {
+          "type": "string"
+        },
+        "status_cache": {
+          "type": "string"
+        },
+        "status_next": {
+          "type": "string"
+        },
+        "status_measuring": {
+          "type": "string"
+        },
+        "status_waiting": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "time_format": {
+      "type": "string",
+      "default": "%H:%M"
+    },
+    "money_small_below": {
+      "type": "number",
+      "default": 0.01
+    },
+    "fresh_start_tokens": {
+      "type": "number",
+      "default": 0
+    },
+    "miss_rate": {
+      "type": "number",
+      "default": 0
+    },
+    "cache_ttl_minutes": {
+      "type": "number",
+      "default": 0
+    },
+    "compact_window": {
+      "type": "number",
+      "default": 0
+    },
+    "auto_compact_tokens": {
+      "type": "number",
+      "default": 400000
+    },
+    "disabled_1m_window": {
+      "type": "number",
+      "default": 200000
+    },
+    "context_windows": {
+      "type": "object",
+      "default": {}
+    },
+    "output_prices": {
+      "type": "object",
+      "default": {}
+    },
+    "prices": {
+      "type": "object",
+      "default": {}
+    },
+    "price_multiplier": {
+      "type": "number",
+      "default": 1.0
+    },
+    "image_patch_px": {
+      "type": "number",
+      "default": 28
+    },
+    "image_max_edge": {
+      "type": "number",
+      "default": 2576
+    },
+    "image_max_visual_tokens": {
+      "type": "number",
+      "default": 4784
+    },
+    "estimate_without_transcript": {
+      "type": "boolean",
+      "default": true
+    },
+    "chars_per_token": {
+      "type": "number",
+      "default": 2.2
+    },
+    "estimate_start_tokens": {
+      "type": "number",
+      "default": 78071
+    },
+    "estimate_calibration": {
+      "type": "number",
+      "default": 1.168
+    },
+    "estimate_miss_rate": {
+      "type": "number",
+      "default": 0.0142
+    }
+  },
+  "additionalProperties": false
+}

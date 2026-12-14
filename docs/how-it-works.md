@@ -130,9 +130,25 @@ trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > big_
 ## Handoff and advice
 
 - `advice_cli` and `advice_project` are the last sentence of the hint for each surface.
-- `/cache-cliff:handoff` (`skills/handoff/SKILL.md`) runs `cache_cliff.py handoff-prompt`, which prints `handoff_prompt` with `{handoff_tokens}` and `{work_dir}` filled in.
-- Claude then writes the handoff to `{work_dir}/handoff.md` and replies with only the path. After that: `/clear` and paste it, or start a new thread with it.
-- The skill's command reads `cache-cliff.json` files and `CACHE_CLIFF_*` variables. Plugin options (`/plugin configure`) reach only hooks ("Exported to the process" for hook commands, [plugins reference](https://code.claude.com/docs/en/plugins-reference#environment-variables)), so set `handoff_prompt` in a file or a variable.
+- `/cache-cliff:handoff` (`skills/handoff/SKILL.md`) runs `cache_cliff.py handoff-prompt <session id>`. That command:
+  - creates a new file from the handoff template, named by `handoff_file` and never overwriting an existing one;
+  - fills in its frontmatter with measured values;
+  - prints `handoff_prompt`.
+- Claude fills in the sections. The plugin checks the file after every edit and, once it is valid, copies it to `handoff_latest`. Format and rules: [formats.md](formats.md#handoff-file).
+- After that: `/clear` and paste it, or start a new thread with it.
+- The skill's command reads `cache-cliff.json` files and `CACHE_CLIFF_*` variables. Plugin options set with `/plugin configure` are read from `pluginConfigs` in `~/.claude/settings.json`.
+
+## Strict files and outputs
+
+Every output has one formatter and one format, checked before it is emitted; see [formats.md](formats.md). The handoff, the clean-worker result file and the clean-worker reply are checked by validators:
+
+| Hook | Check |
+|---|---|
+| PostToolUse on Write, Edit, MultiEdit | a file whose frontmatter has `cache_cliff_handoff` or `cache_cliff_result` → `validate_doc`; on problems, `decision: block` with the list ([PostToolUse decision control](https://code.claude.com/docs/en/hooks#posttooluse-decision-control): "adds the `reason` next to the tool result") |
+| SubagentStart `^cache-cliff:clean-worker$` | create the result file from the template, tell the agent its path |
+| SubagentStop `^cache-cliff:clean-worker$` | `check_reply`; on problems, `decision: block` ("To keep the subagent running, return `decision: \"block\"` with a `reason` field", [SubagentStop](https://code.claude.com/docs/en/hooks#subagentstop)) |
+
+After `validate_retries` attempts, the user is told instead.
 
 ## Settings commands
 

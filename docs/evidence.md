@@ -40,6 +40,16 @@ The setting uses the documented `UserPromptSubmit` decision:
 
 Covered by end-to-end tests of the real hook command. Behaviour in a live interactive session: **not verified**.
 
+## Write and Edit output (`echo_tools`)
+
+Observed on 14.12 in this author's Claude Code session:
+- The PostToolUse hook saw a 13,286-character Write result and nudged.
+- Claude, however, received only the line "File created successfully at: <path>" as the tool result.
+
+So the hook payload's `tool_response` for Write echoes the file, but the model does not see it again. The file content is already in the context once, as the tool input. cache-cliff now counts only the input for `echo_tools` (Write, Edit, MultiEdit, NotebookEdit) and does not nudge on them. Test: `tests/test_e2e.py` `EchoTools`.
+
+**Not verified:** the exact `tool_response` shape for Edit, MultiEdit and NotebookEdit. They are listed because they write files the same way.
+
 ## Stats line
 
 - It is the Stop hook's `systemMessage`: "Warning message shown to the user" ([hooks](https://code.claude.com/docs/en/hooks#json-output)).

@@ -11,7 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Context is shown against the point where Claude Code compacts (read from `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `autoCompactWindow`, `modelSettings`, `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `DISABLE_AUTO_COMPACT`; default `auto` = 400K on 1M models since Claude Code 2.1.334) and against the model window. New setting `compact_window`.
 - The stats line counts subagents: how many, of which type, and their cost, from `<session>/subagents/`.
 - `clean-worker` sets `omitClaudeMd: true`.
-- `/cache-cliff:handoff` writes the handoff to `work_dir/handoff.md` using the new `handoff_prompt` setting; the hint's advice is now the settings `advice_cli` and `advice_project`.
+- `/cache-cliff:handoff` creates a new handoff file from `templates/handoff.md` (never overwritten; `handoff_file`, `handoff_latest`), with the frontmatter filled in by the plugin; Claude fills in the sections and the file is checked after every edit. The hint's advice is now the settings `advice_cli` and `advice_project`.
+- clean-worker: the result file is created from `templates/worker-result.md` at SubagentStart and checked after every edit; the reply (`File: <path>` + at most 5 lines) is checked at SubagentStop.
+- Every user-facing text, size and format is a setting (hint pieces, nudge, block text, rule, worker note, trim marker and sizes, stats and status line parts and texts, time and money format, compaction defaults, state folder). docs/formats.md documents each format; golden tests assert each; `checked()` refuses to emit a malformed output.
+- `schemas/cache-cliff.schema.json`; settings from files, plugin options and environment are validated on load, invalid ones are ignored and reported at session start and in `/cache-cliff:settings`.
+- `echo_tools`: Write/Edit output is no longer counted or nudged (Claude sees only a short confirmation).
 - docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
 - `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.
 - `trim_big_output` is now on by default. Everything is on by default except blocking.

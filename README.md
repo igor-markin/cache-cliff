@@ -168,6 +168,7 @@ Measured on 14.12 with Claude Code and Haiku 5.5, one Read per run, no MCP serve
 ## Evidence
 
 - [docs/how-it-works.md](docs/how-it-works.md): every formula, with its source.
+- [docs/formats.md](docs/formats.md): the exact format of every output and file, its setting, golden test and check.
 - [docs/evidence.md](docs/evidence.md): measurements and live checks, with date, model, command and cost.
 - [docs/subagents.md](docs/subagents.md): what subagents inherit on each surface, and the built-in agents, with doc quotes.
 
@@ -207,15 +208,55 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `big_tool_output_chars` | `10000` | nudge after one tool result above this |
 | `diet_remind_chars` | `100000` | nudge again only after this much more tool output |
 | `search_tool` | `the Grep tool (ripgrep) or rg` | what the rule recommends |
+| `echo_tools` | `["Write", "Edit", "MultiEdit", "NotebookEdit"]` | tools whose hook output echoes the file while Claude sees only a short confirmation: their output is not counted or nudged |
 | `diet_ignore_tools` | `[]` | tools never nudged, e.g. `["Read"]`; env: comma-separated |
-| `diet_rule` | — | your own rule text; `{long}` and `{search}` are filled in |
+| `diet_rule` | see [formats](docs/formats.md#output-diet-rule) | the session-start rule; `{long}` and `{search}` are filled in |
+| `worker_note` | see [formats](docs/formats.md#output-diet-rule) | added to the rule to mention `cache-cliff:clean-worker`; `{work}` is filled in; empty = not mentioned |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
 | `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` or tiers `{"id": [[100000, [..]], [null, [..]]]}` |
 | `price_multiplier` | `1.0` | e.g. `1.1` for US-only inference |
 | `image_patch_px` | `28` | Anthropic's visual-token patch |
 | `image_max_edge` | `2576` | high-resolution tier; `1568` for standard-tier models |
 | `image_max_visual_tokens` | `4784` | high-resolution tier; `1568` for standard-tier models |
-| `log_file` | — | one line per prompt with every input of the formula |
+| `log_file` | — | one line per prompt with every input of the formula ([format](docs/formats.md#log-file-line)) |
+| `state_dir` | — | per-session state and saved output; empty = `~/.claude/cache-cliff` |
+| `auto_compact_tokens` | `400000` | where `auto` compacts on current 1M models (Claude Code 2.1.334 changelog) |
+| `disabled_1m_window` | `200000` | the window with `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` |
+| `estimate_error` | `median 7.5%, p90 21%` | measured error shown in an ESTIMATE hint; update it when you recalibrate |
+| `trim_keep_chars` | `0` | characters kept at the start and at the end of each trimmed stream; `0` = `long_output_chars / 2` |
+| `handoff_template` | — | your own handoff template; empty = [templates/handoff.md](templates/handoff.md). Its frontmatter keys and `#` headers are what the check requires |
+| `handoff_file` | `handoff-{date}-{time}-{session8}.md` | name of a new handoff file in `work_dir`; never overwritten: `-2`, `-3` are added |
+| `handoff_latest` | `handoff-latest.md` | copy of the last valid handoff, for `/clear` and paste; empty = no copy |
+| `handoff_required` | `["Goal", "Next step"]` | handoff sections that may not be `none` |
+| `handoff_numbered` | `["Left"]` | sections that must be a numbered list |
+| `handoff_code` | `["Commands"]` | sections that must hold ``` code blocks |
+| `handoff_one_line` | `["Next step"]` | sections of exactly one line |
+| `worker_template` | — | your own clean-worker result template; empty = [templates/worker-result.md](templates/worker-result.md) |
+| `worker_file` | `result-{date}-{time}-{agent8}.md` | name of a new clean-worker result file in `work_dir`; never overwritten |
+| `worker_required` | `["Task", "Result"]` | result sections that may not be `none` |
+| `worker_reply_max_lines`, `worker_reply_max_chars` | `5`, `600` | clean-worker reply: `File: <path>`, then at most this summary |
+| `validate_retries` | `3` | how many times Claude is sent back to fix a file or a reply; then you are told |
+| `stats_parts` | `["context", "cache", "turn", "session", "subagents", "next"]` | which parts the stats line shows, in this order |
+| `stats_separator` | ` · ` | between parts of the stats and status lines |
+| `stats_texts` | see [formats](docs/formats.md#stats-line) | every piece of the stats and status lines; set only the keys you change |
+| `time_format` | `%H:%M` | cache expiry time in the stats line (`strftime`) |
+| `money_small_below` | `0.01` | sums below this show 4 decimals |
+
+Texts. Each is a template; `{name}` fields are filled in, and a text with an unknown field falls back to the default. Defaults and fields: [docs/formats.md](docs/formats.md).
+
+| Key | What it is |
+|---|---|
+| `hint_text` | the break-even hint; built from `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text` or `hint_estimate_text`, `hint_unsized_text`, and the advice |
+| `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text`, `hint_estimate_text`, `hint_unsized_text` | pieces of the hint |
+| `cache_warm_text`, `cache_expired_text` | cache state in the hint and the status line |
+| `nudge_text` | the output-diet nudge after a big tool result |
+| `block_text` | added to the hint when a message is blocked |
+| `trim_marker` | the line put where Bash output was cut |
+| `handoff_latest_text` | the part of the handoff instruction about the latest copy |
+| `worker_start_text` | what the clean-worker is told when it starts |
+| `invalid_file_text`, `invalid_reply_text`, `gave_up_text` | what Claude is told when a handoff, a result file or a reply does not match its format, and what you are told after `validate_retries` |
+| `format_error_text` | shown instead of any output that is malformed (for example your own text with a broken field) |
+| `config_error_text` | shown at session start when a setting is not valid |
 
 ## FAQ
 

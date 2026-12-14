@@ -511,7 +511,7 @@ class SettingsSources(unittest.TestCase):
         self.assertEqual(src['min_context_tokens'], (50000, 'plugin options'))
         self.assertEqual(src['stats_line'], (False, 'plugin options'))
         self.assertEqual(src['on_hint'], ('remind', 'default'))
-        r = cc.settings_report(env)
+        r = cc.fmt_settings_report(env)
         self.assertIn('| `steps_ahead` | `6` | <project>/.claude/cache-cliff.json |', r)
         self.assertIn('/plugin configure cache-cliff@cache-cliff', r)
 
@@ -599,3 +599,32 @@ class StrictFiles(unittest.TestCase):
         st['retries'] = {}
         self.assertIn('at most 5', stop(f'File: {path}\n' + '\n'.join('x' for _ in range(6)))['reason'])
         self.assertIn('at most 600', stop(f'File: {path}\n' + 'x' * 601)['reason'])
+
+
+class ConfigSchema(unittest.TestCase):
+    def test_schema_file_is_generated_from_defaults(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, 'schemas', 'cache-cliff.schema.json')) as f:
+            self.assertEqual(json.load(f), json.loads(json.dumps(cc.config_schema())))
+        self.assertEqual(set(cc.config_schema()['properties']), set(cc.DEFAULTS))
+
+    def test_invalid_values_are_skipped_and_reported(self):
+        home = tempfile.mkdtemp(); os.makedirs(os.path.join(home, '.claude'))
+        with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f:
+            json.dump({'on_hint': 'stop', 'steps_ahead': 'ten', 'nope': 1, 'stats_parts': ['turn', 'x'], 'handoff_tokens': 3000}, f)
+        env = {'HOME': home, 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp(), 'CACHE_CLIFF_MIN_CONTEXT_TOKENS': 'abc'}
+        s = cc.load_settings(env)
+        self.assertEqual((s['on_hint'], s['steps_ahead'], s['handoff_tokens']), ('remind', 10, 3000))
+        self.assertEqual(cc.CONFIG_ERRORS, [
+            '~/.claude/cache-cliff.json: "on_hint" must be one of remind, block (got "stop")',
+            '~/.claude/cache-cliff.json: "steps_ahead" must be a number (got "ten")',
+            '~/.claude/cache-cliff.json: unknown setting "nope"',
+            '~/.claude/cache-cliff.json: "stats_parts" items must be among context, cache, turn, session, subagents, next',
+            'env CACHE_CLIFF_MIN_CONTEXT_TOKENS: "min_context_tokens" must be a number (got "abc")'])
+        self.assertIn('**Ignored, not valid:**', cc.fmt_settings_report(env))
+
+    def test_broken_json_is_reported(self):
+        home = tempfile.mkdtemp(); os.makedirs(os.path.join(home, '.claude'))
+        with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f: f.write('{"a": ')
+        cc.load_settings({'HOME': home, 'CLAUDE_PROJECT_DIR': home})
+        self.assertTrue(cc.CONFIG_ERRORS[0].startswith('~/.claude/cache-cliff.json: not valid JSON ('))
