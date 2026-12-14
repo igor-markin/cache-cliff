@@ -231,7 +231,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `stats_in_reply_update_text` | see [formats](docs/formats.md#stats-line) | the line given again during the reply after an agent call or a cut Bash output, with the new counts |
 | `output_prices` | `{}` | add or override output prices, `{"model-id": usd}` or tiers |
 | `output_diet` | `true` | session-start rule and big-output nudge |
-| `long_output_chars` | `3000` | what counts as "long" in the rule |
+| `long_output_chars` | `3000` | what counts as "long" in the rule; half of it is also how much of a cut Bash output Claude sees at each end (`trim_keep_chars: 0`) |
 | `big_tool_output_chars` | `10000` | nudge after one tool result above this |
 | `diet_remind_chars` | `100000` | nudge again only after this much more tool output |
 | `search_tool` | `the Grep tool (ripgrep) or rg` | what the rule recommends |
