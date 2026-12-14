@@ -87,7 +87,9 @@ DEFAULTS = {
                                 # that do not show hook messages); 'off': never; auto = on in Projects
     'stats_in_reply_text': ('cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of '
                             'your last message to the person in this turn only, not in earlier ones; after it leave an '
-                            'empty line and then a line with --- (a horizontal rule) (setting stats_in_reply): {line}'),
+                            'empty line and then a line with --- (a horizontal rule). Put it in a plain text message '
+                            '(post_message in Projects), never in the text of a widget, card or question block: that '
+                            'text is only a preview and the person does not see it (setting stats_in_reply): {line}'),
     'advice_cli': ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
                    'then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. '
                    'Short task left? Just finish here.'),
@@ -1468,8 +1470,11 @@ def compacted_label(s, st):
 
 
 def human_prompt(prompt):
-    """False for a Projects wake that is not a person's message (GitHub event, scheduled check, session report)."""
-    return not (isinstance(prompt, str) and '<wake' in prompt and 'from="human"' not in prompt)
+    """False for a Projects wake that is not a person's message (GitHub event, scheduled check, session report).
+    A thread's first turn (wake reason="spawn", the coordinator's task with the person's messages) counts as one:
+    its reply goes to the person (14.12: the first replies of new threads had no stats line)."""
+    if not (isinstance(prompt, str) and '<wake' in prompt): return True
+    return 'from="human"' in prompt or 'reason="spawn"' in prompt
 
 
 def stats_line(ev, s, st, now=None, env=os.environ, in_reply=False):
