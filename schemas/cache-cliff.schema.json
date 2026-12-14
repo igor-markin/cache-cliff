@@ -686,6 +686,32 @@
       "type": "number",
       "default": 0.01
     },
+    "ledger": {
+      "type": "boolean",
+      "default": true
+    },
+    "local_currency": {
+      "type": "string",
+      "default": ""
+    },
+    "local_per_usd": {
+      "type": "number",
+      "default": 0
+    },
+    "gain_texts": {
+      "type": "object",
+      "default": {
+        "empty": "cache-cliff gain: nothing recorded yet ({path}). Rows appear after trims and hints.",
+        "head": "cache-cliff gain since {since}, {sessions} sessions (list prices, cache write + reads until compaction):",
+        "trims": "- trimmed {n} Bash outputs, {chars} characters kept out of the context: saved {usd}",
+        "texts": "- its own texts (rule, hints, stats lines): {n} texts, {chars} characters: cost {usd}",
+        "paid_off": "cache-cliff paid off by {usd}{local}",
+        "cost_more": "cache-cliff cost {usd}{local} more than it saved",
+        "local": " (≈ {currency}{sum})",
+        "no_transcript": "({n} sessions without a transcript: counted with the write only)",
+        "note": "Not counted: moving to a fresh session after a hint, and the re-reads a trim may cause."
+      }
+    },
     "fresh_start_tokens": {
       "type": "number",
       "default": 0

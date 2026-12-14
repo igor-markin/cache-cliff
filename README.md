@@ -287,11 +287,15 @@ Change the plugin options in `/plugin` (open **Installed**, select cache-cliff, 
 | `time_format` | `%H:%M` | cache expiry time in the stats line (`strftime`) |
 | `time_zone` | `""` | IANA time zone for that time, e.g. `Asia/Jerusalem`; empty = the system's local time, marked ` UTC` when that is UTC (cloud containers). In a Claude Code cloud environment set the environment variable `CACHE_CLIFF_TIME_ZONE` |
 | `money_small_below` | `0.01` | sums below this show 4 decimals |
+| `ledger` | `true` | record each trim and each cache-cliff text the model reads in `<state_dir>/ledger.sqlite`; `/cache-cliff:gain` sums it up |
+| `local_currency` | `""` | `/cache-cliff:gain` also shows the net sum in this currency, e.g. `₪`; empty = dollars only |
+| `local_per_usd` | `0` | units of `local_currency` per dollar, e.g. `3.32`; `0` = dollars only |
 
 Texts. Each is a template; `{name}` fields are filled in, and a text with an unknown field falls back to the default. Defaults and fields: [docs/formats.md](docs/formats.md).
 
 | Key | What it is |
 |---|---|
+| `gain_texts` | the `/cache-cliff:gain` report; set only the keys you change |
 | `hint_text` | the break-even hint; built from `hint_cold_text`, `hint_warm_text`, `hint_after_text`, `hint_handoff_turn_text`, `hint_share_text`, `hint_measured_text` or `hint_estimate_text`, `hint_unsized_text`, and the advice |
 | `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text`, `hint_estimate_text`, `hint_unsized_text` | pieces of the hint |
 | `hint_payoff_text` | `A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. ` — the break-even step count, put before the advice ([formula](docs/how-it-works.md#break-even-steps)) |
