@@ -18,6 +18,7 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - New settings `miss_rate_min_calls` and `reset_ratio`.
 
 ### Fixed
+- Claude Desktop could not sync the plugin ("found nested: tests/live/recorder/.claude-plugin/plugin.json"). The dev recorder is now built outside the repository by `scripts/dev/make_recorder.py`, and a test keeps the repository to a single plugin manifest.
 - Images and other attachments (for example a screenshot opened with Read) were counted by the length of their base64, which raised a false output-diet nudge and inflated the estimate. Attachments are now detected by file signature; images count in visual tokens, other attachments (PDF) are counted apart and named, never guessed. Images never trigger the output-diet nudge.
 
 ### Added

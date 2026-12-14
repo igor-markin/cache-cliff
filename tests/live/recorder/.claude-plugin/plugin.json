@@ -1,1 +1,0 @@
-{ "name": "cache-cliff-recorder", "version": "0.0.0", "description": "Dev only: records raw hook payloads to $CACHE_CLIFF_RECORD (JSONL) for fixtures. Never install." }
