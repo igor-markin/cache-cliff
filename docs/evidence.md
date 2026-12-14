@@ -50,6 +50,16 @@ So the hook payload's `tool_response` for Write echoes the file, but the model d
 
 **Not verified:** the exact `tool_response` shape for Edit, MultiEdit and NotebookEdit. They are listed because they write files the same way.
 
+## Claude Projects threads (14.12, reported by the project's cloud thread)
+
+Source: the cloud thread of the author's Claude Project, about 12:20 Israel time. The thread reported these facts; they were not reproduced from this machine.
+- The plugin is loaded in project threads. The thread's container has `/root/.claude/plugins/synced/<org>_<id>/cache-cliff` and `cache-cliff~g2`. The agent `cache-cliff:clean-worker` and the skills `cache-cliff:handoff` and `cache-cliff:settings` were in the thread's tool lists.
+- The UserPromptSubmit hook gave the model an ESTIMATE hint: "Each step re-reads 208,606 tokens (ESTIMATE, no transcript here: 1.168 × (78,071 start tokens + …) … 41.7% of the 500,000 tokens where Claude Code compacts (CLAUDE_CODE_AUTO_COMPACT_WINDOW))".
+- So the cloud environment sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000`. That is not the 400K `auto` default, and the plugin read it correctly.
+- The hint went to the model only (`show_to` is `model` in Projects), so the user saw nothing. That is as designed.
+
+**Not verified:** whether a Stop-hook `systemMessage` (the stats line) is shown to the user in the project chat. The synced plugin version did not have the stats line yet.
+
 ## Stats line
 
 - It is the Stop hook's `systemMessage`: "Warning message shown to the user" ([hooks](https://code.claude.com/docs/en/hooks#json-output)).
