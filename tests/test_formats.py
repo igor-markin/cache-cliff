@@ -14,11 +14,12 @@ STATS = dict(c=286884, cw=400000, src='auto', win=1000000, turn=0.97, total=43.1
 
 class Golden(unittest.TestCase):
     def test_hint_measured(self):
-        self.assertEqual(cc.fmt_hint(S, 'cli', False, 355000, 30000, 4000, 0.005, 60, 2, 'claude-opus-5-5', 0.85, 0.34, 400000, 'auto'),
-            '🧗 cache-cliff: Each step re-reads 355,000 tokens (measured from this session, cache miss 0.5%, 88.8% of the '
-            '400,000 tokens where Claude Code compacts (auto)). Cache warm, 58 of 60 min left. Your next 10 steps (setting '
-            'steps_ahead) cost $0.85 here vs $0.34 in a fresh session of 30,000 + 4,000 handoff tokens (Anthropic list '
-            'prices, claude-opus-5-5). If the task is long: finish the current action, write a short handoff (done / left '
+        self.assertEqual(cc.fmt_hint(S, 'cli', False, 355000, 30000, 4000, 0.005, 60, 2, 'claude-opus-5-5', 0.85, 0.34, 400000, 'auto',
+                                     runs_here=True),
+            '🧗 cache-cliff: Each step re-reads 355,000 tokens (measured from this session, cache miss 0.5%, 88.8% of '
+            '400,000 tokens; Claude Code compacts at or before that point (auto)). Cache warm, 58 of 60 min left. Your '
+            'next 10 steps after this one (setting steps_ahead) cost $0.85 here vs $0.34 in a fresh session of 30,000 + '
+            '4,000 handoff tokens, writing the handoff here included (Anthropic list prices, claude-opus-5-5). If the task is long: finish the current action, write a short handoff (done / left '
             '/ key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. '
             'Short task left? Just finish here.')
 
@@ -27,7 +28,7 @@ class Golden(unittest.TestCase):
             '🧗 cache-cliff: The cache expired (10 min idle, TTL 5 min), so this turn re-writes it. Each step re-reads '
             '500,000 tokens (ESTIMATE, no transcript here: 1.168 × (78,071 start tokens + counted characters / 2.2 + 4,770 '
             'image tokens); measured error: median 7.5%, p90 21%; 1 attachment(s) of unknown size not included, 125.0% of '
-            'the 400,000 tokens where Claude Code compacts (auto)). Your next 10 steps (setting steps_ahead) cost $2.50 '
+            '400,000 tokens; Claude Code compacts at or before that point (auto)). Your next 10 steps (setting steps_ahead) cost $2.50 '
             'here vs $1.10 in a fresh session of 78,071 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). '
             'If the task is long: without asking, finish the current action, write the handoff with /cache-cliff:handoff, a'
             'sk the project\'s coordinator to start a new thread "<this title>, part N" with the handoff path and the person'

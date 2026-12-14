@@ -7,6 +7,6 @@
 ## Checklist
 
 - [ ] `python3 -m unittest discover -s tests` passes
-- [ ] No new dependencies; the hook still never blocks a prompt
+- [ ] No new dependencies; the hook blocks a prompt only with `on_hint: block`, and an error in it lets everything through
 - [ ] `CHANGELOG.md` updated under **Unreleased**
 - [ ] Price changes link to Anthropic's official pricing page

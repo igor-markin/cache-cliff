@@ -28,7 +28,8 @@ class Live(unittest.TestCase):
     def test_two_turns(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, 'cc.log')
-            env = {'CACHE_CLIFF_LOG_FILE': log, 'CACHE_CLIFF_BIG_TOOL_OUTPUT_CHARS': '1000'}
+            env = {'CACHE_CLIFF_LOG_FILE': log, 'CACHE_CLIFF_BIG_TOOL_OUTPUT_CHARS': '1000',
+                   'CACHE_CLIFF_TRIM_BIG_OUTPUT': '0'}   # a trimmed result never nudges (cache_cliff.py, mode tool)
             # The output-diet rule makes Claude redirect long output to a file (seen live 14.12), so ask for no redirect.
             r1 = self.claude('Run exactly `seq 1 3000` with the Bash tool, no redirect, no pipe. '
                              'Then reply with the single word: done', env)

@@ -28,7 +28,7 @@ A non-fork subagent gets the following (all from SA):
 
 Back to the parent: only the subagent's final report. Its own tool calls stay in its own transcript, `<session>/subagents/agent-*.jsonl`. This was seen in the live run of 14.12; the fork wording in SA says the same: "only its final result comes back".
 
-cache-cliff:clean-worker: `omitClaudeMd: true`, tools Read/Grep/Glob/Bash/Write/WebFetch/WebSearch, no SendMessage, so no sibling roster.
+cache-cliff:clean-worker: `omitClaudeMd: true`, `effort: medium` (the Claude Code default of the current models, so a higher session effort is not inherited), tools Read/Grep/Glob/Bash/Write/Edit/WebFetch/WebSearch, no SendMessage, so no sibling roster.
 - It still gets: its own system prompt plus environment details, the task, managed policy CLAUDE.md, a git status snapshot inside a repository, MCP tools, and plugin hooks.
 - A plugin agent cannot set `hooks`, `mcpServers` or `permissionMode`: "ignored when loading agents from a plugin" (SA).
 
@@ -89,7 +89,7 @@ cache-cliff does not judge difficulty itself: Claude does, by the rule. The plug
 
 ## 6. clean-worker Bash
 
-`worker_bash` is `false` by default: a PreToolUse hook on Bash (matcher `Bash`) denies every Bash call whose payload has `agent_type: cache-cliff:clean-worker` (`worker_bash_text`). The worker still has Read, Grep, Glob, Write, WebFetch and WebSearch.
+`worker_bash` is `false` by default: a PreToolUse hook on Bash (matcher `Bash`) denies every Bash call whose payload has `agent_type: cache-cliff:clean-worker` (`worker_bash_text`). The worker still has Read, Grep, Glob, Write, Edit, WebFetch and WebSearch. In one run on 2026-12-14 Grep and Glob were not in its tool list (cause not verified).
 
 - **Why a hook and not the tools list:** agent frontmatter is static, so Bash stays in `agents/clean-worker.md` for `worker_bash: true` to work. Enforcement is the hook. Plugin hooks run inside subagents ([section 1](#1-what-a-subagent-starts-with-claude-code-any-surface-where-it-runs)). If the hook cannot run (no `python3`), the call is not blocked: this is fail-open.
 - **With `worker_bash: true`:** commands that would send data out are still denied (`worker_net_text`). The command line is parsed with `shlex` and split on `|`, `;`, `&&` and `||`; no model judges it. Denied: curl with `-X`/`--request` other than GET/HEAD/OPTIONS, `-d`/`--data*`, `-F`/`--form*`, `-T`/`--upload-file` or `--json`; wget `--post-*`, `--body-*` or a non-GET `--method`; `gh api` with a non-GET method or `-f`/`-F`/`--field`/`--raw-field`/`--input`; other `gh` commands except `view`, `list`, `status`, `diff`, `checks`, `search` and `auth`; `git push` and `git send-email`; nc, ncat, netcat, socat, ssh, scp, sftp, telnet and ftp; rsync to `host:path`; `eval`; and `sh -c`/`bash -c` strings with any of these. A line that cannot be parsed is denied.

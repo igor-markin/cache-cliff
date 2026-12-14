@@ -13,7 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - how-it-works: cache reads are 0.05× input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and 5.1, 0.1× on Haiku 5.5; the break-even example now pays off from step 10.
 - README: fixed four links to docs/subagents.md sections.
 
+### Changed
+- The hint's sums with `on_hint: remind` (the default): this turn runs in the old session anyway, so its cost, a cold re-write included, is no longer counted as a saving. Both sides count the steps after it, and the fresh side pays one more turn here to write the handoff (context re-read warm plus `handoff_tokens` of output). The hint says so (`hint_after_text`, `hint_handoff_turn_text`). Before, a cold-cache hint promised savings the person could not get by following it. With `on_hint: block` the sums are unchanged.
+- Stats line in Claude Projects: `cache ≥ 16:30` instead of `cache till 16:30 or later`; new parts `agents` (this turn's Agent calls by model, e.g. `1 haiku, 1 sonnet`) and `files` (Bash outputs cut to a file this turn, e.g. `2 files`), shown only when there were any. During the reply cache-cliff gives Claude the line again with the new counts (`stats_in_reply_update_text`).
+- clean-worker runs at `effort: medium`, the Claude Code default of Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5, so it no longer inherits a higher session effort. It also has the Edit tool its instructions name.
+- Prices for Fable 5, Opus 5, 4.8, 4.7 and 4.6, Sonnet 5 and Sonnet 4.6 (pricing page, 2026-12-14). A model without a price is still priced as `default_model`, and the hint now says so.
+
 ### Fixed
+- Idle time is measured from the last model call. It was measured from the last transcript line of any kind, which can be a queue line written just before the prompt, so an expired cache could look warm.
+- After a compaction a transcript can re-write earlier history; those copies were read as new calls (wrong fresh-session size and miss rate). Calls seen before the compaction are now skipped.
+- With `CLAUDE_CODE_DISABLE_1M_CONTEXT` every compaction setting is capped at 200K, as in Claude Code (before: `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000` showed 500,000), and a lower `autoCompactWindow` wins over the 200K default.
+- The opt-in live test turns off `trim_big_output`, since a trimmed output never nudges.
 - `stats_in_reply_text` says to put the line in a plain message (`post_message` in Projects), not in a widget's, card's or question block's text: that text is only a preview (14.12: a thread that ended its turns with a question block never showed the line).
 - A Projects thread's first turn (`<wake reason="spawn">`, the coordinator's task with the person's messages) now gets the stats line too; it was treated as a non-human wake.
 
