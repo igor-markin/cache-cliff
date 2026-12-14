@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- `stats_in_reply` (`auto` = on in Claude Projects): at each prompt Claude gets the stats line and ends its reply with it. Projects does not show the Stop hook's `systemMessage`: measured 2026-12-14, the hook ran (`stop` logged at 11:23:32Z, v0.2.2) and its line was not shown under the reply.
+- `time_zone`: IANA zone for the cache expiry time in the stats line; cloud containers run in UTC.
+
 ### Documentation
 - docs/subagents.md: why clean-worker keeps WebFetch and WebSearch, the read-only residual risk where a proxy adds credentials, and how to deny hosts.
 
