@@ -299,6 +299,10 @@
       "type": "string",
       "default": "A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. "
     },
+    "hint_payoff_now_text": {
+      "type": "string",
+      "default": "A fresh session is cheaper from the next step. "
+    },
     "hint_cold_text": {
       "type": "string",
       "default": "The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. "

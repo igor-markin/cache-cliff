@@ -238,15 +238,15 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `diet_ignore_tools` | `[]` | tools never nudged, e.g. `["Read"]`; env: comma-separated |
 | `diet_rule` | see [formats](docs/formats.md#output-diet-rule) | the session-start rule; `{long}` and `{search}` are filled in |
 | `worker_note` | see [formats](docs/formats.md#output-diet-rule) | added to the rule to mention `cache-cliff:clean-worker`; `{work}` is filled in; empty = not mentioned |
-| `worker_model_rule` | see [subagents](docs/subagents.md#clean-worker-model) | added after `worker_note`: how Claude picks the clean-worker model by difficulty; `{min}`, `{max}`, `{default}` are filled in; empty = no rule (the range still applies) |
+| `worker_model_rule` | see [subagents](docs/subagents.md#5-clean-worker-model) | added after `worker_note`: how Claude picks the clean-worker model by difficulty; `{min}`, `{max}`, `{default}` are filled in; empty = no rule (the range still applies) |
 | `worker_model_default` | `sonnet` | clean-worker model when the caller names none (`haiku`, `sonnet`, `opus`, `fable`); empty = the caller's model |
 | `worker_model_min`, `worker_model_max` | `haiku`, `opus` | the cheapest and the most expensive model clean-worker may run on; a call outside the range (or with no model while a default is set) is denied once with the model to use, so Claude calls again with it |
 | `worker_bash` | `false` | let `cache-cliff:clean-worker` run Bash. Off: every Bash call inside it is denied (`worker_bash_text`). On: commands that send data out are still denied (`worker_net_text`): curl/wget uploads and non-GET methods, `gh` writes, `git push`, ssh/scp/nc, rsync to a remote host |
-| `worker_bash_text`, `worker_net_text` | see [subagents](docs/subagents.md#clean-worker-bash) | the reasons Claude is given when clean-worker Bash is denied; `{why}` names the command part |
+| `worker_bash_text`, `worker_net_text` | see [subagents](docs/subagents.md#6-clean-worker-bash) | the reasons Claude is given when clean-worker Bash is denied; `{why}` names the command part |
 | `worker_rules_file` | empty | a text file whose rules are added to every clean-worker task at SubagentStart; relative = under the project; empty = none. Example: [examples/worker-rules.md](examples/worker-rules.md) |
 | `worker_rules_max_chars` | `4000` | a longer rules file is cut here, with a note |
-| `worker_rules_text`, `worker_rules_cut_text`, `worker_rules_missing_text` | see [subagents](docs/subagents.md#clean-worker-rules) | how the rules are added; the note when they are cut; the note when the file cannot be read |
-| `worker_model_text` | see [subagents](docs/subagents.md#clean-worker-model) | what Claude is told when its clean-worker model is outside the range; `{used}`, `{asked}`, `{min}`, `{max}`, `{default}` are filled in |
+| `worker_rules_text`, `worker_rules_cut_text`, `worker_rules_missing_text` | see [subagents](docs/subagents.md#7-clean-worker-rules) | how the rules are added; the note when they are cut; the note when the file cannot be read |
+| `worker_model_text` | see [subagents](docs/subagents.md#5-clean-worker-model) | what Claude is told when its clean-worker model is outside the range; `{used}`, `{asked}`, `{min}`, `{max}`, `{default}` are filled in |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
 | `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` or tiers `{"id": [[100000, [..]], [null, [..]]]}` |
 | `price_multiplier` | `1.0` | e.g. `1.1` for US-only inference |
@@ -286,6 +286,7 @@ Texts. Each is a template; `{name}` fields are filled in, and a text with an unk
 | `hint_text` | the break-even hint; built from `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text` or `hint_estimate_text`, `hint_unsized_text`, and the advice |
 | `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text`, `hint_estimate_text`, `hint_unsized_text` | pieces of the hint |
 | `hint_payoff_text` | `A fresh session pays off after {n} steps; if fewer steps are left, staying here is cheaper. ` — the break-even step count, put before the advice ([formula](docs/how-it-works.md#break-even-steps)) |
+| `hint_payoff_now_text` | `A fresh session is cheaper from the next step. ` — used instead of `hint_payoff_text` when the break-even is 1 step |
 | `cache_warm_text`, `cache_expired_text` | cache state in the hint and the status line |
 | `nudge_text` | the output-diet nudge after a big tool result |
 | `block_text` | added to the hint when a message is blocked |
