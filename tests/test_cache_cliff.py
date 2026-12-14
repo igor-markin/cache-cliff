@@ -136,7 +136,8 @@ class OutputDiet(unittest.TestCase):
         self.assertIn('fastgrep', r)
 
     def test_custom_rule(self):
-        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files over {long}.')), 'Files over 3000.')
+        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files over {long}.', worker_note='')), 'Files over 3000.')
+        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files.', worker_note=' Agent {work}.')), 'Files. Agent .claude/cache-cliff/work.')
 
     def test_nudge_big_output_once_then_rate_limited(self):
         st = {'chars': 50_000}
@@ -443,8 +444,55 @@ class Handoff(unittest.TestCase):
     def test_handoff_prompt_uses_settings(self):
         p = cc.handoff_prompt(dict(S, handoff_tokens=2000, work_dir='notes'))
         self.assertIn('under 2000 tokens', p)
-        self.assertIn('notes/handoff.md', p)
+        self.assertIn('/notes/handoff-', p)
         self.assertEqual(cc.handoff_prompt(dict(S, handoff_prompt='Short {handoff_tokens}.')), 'Short 4000.')
+
+    def test_handoff_file_is_unique_and_never_overwritten(self):
+        d = tempfile.mkdtemp()
+        s = dict(S, work_dir=d)
+        now = time.mktime((2026, 12, 14, 9, 5, 0, 0, 0, -1))
+        p1 = cc.handoff_path(s, 'abcdef123456', now)
+        self.assertEqual(os.path.basename(p1), 'handoff-2026-12-14-0905-abcdef12.md')
+        open(p1, 'w').close()
+        p2 = cc.handoff_path(s, 'abcdef123456', now)
+        self.assertEqual(os.path.basename(p2), 'handoff-2026-12-14-0905-abcdef12-2.md')
+        open(p2, 'w').close()
+        self.assertTrue(cc.handoff_path(s, 'abcdef123456', now).endswith('-3.md'))
+        self.assertIn(os.path.join(d, 'handoff-latest.md'), cc.handoff_prompt(s, 'abcdef123456', now))
+        self.assertNotIn('latest', cc.handoff_prompt(dict(s, handoff_latest=''), 'x', now))
+        self.assertTrue(cc.handoff_path(dict(s, handoff_file='h-{session}.txt'), 's1').endswith('/h-s1.txt'))
+
+
+class Texts(unittest.TestCase):
+    def test_every_text_is_a_setting(self):
+        for k in ('hint_text', 'hint_cold_text', 'hint_warm_text', 'hint_share_text', 'hint_measured_text',
+                  'hint_estimate_text', 'hint_unsized_text', 'cache_warm_text', 'cache_expired_text', 'diet_rule',
+                  'worker_note', 'nudge_text', 'block_text', 'trim_marker', 'stats_texts', 'handoff_prompt',
+                  'advice_cli', 'advice_project', 'estimate_error'):
+            self.assertIn(k, cc.DEFAULTS, k)
+
+    def test_own_texts_are_used_and_bad_fields_fall_back(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': path}, dict(S, hint_text='{tokens} | {stay}'), now=now, state={})[0]
+        self.assertRegex(msg, r'^355,000 \| \$\d')
+        msg = cc.decide({'transcript_path': path}, dict(S, hint_text='{nope}'), now=now, state={})[0]
+        self.assertIn('Each step re-reads 355,000 tokens', msg)
+        self.assertIn('Bash: 5', cc.diet_nudge({'tool_name': 'Bash'}, {'chars': 1}, dict(S, nudge_text='{tool}: {long}', long_output_chars=5), 20_000))
+
+    def test_trim_keep_and_marker(self):
+        r = {'stdout': 'a' * 100 + 'b' * 20_000 + 'c' * 100, 'stderr': ''}
+        s = dict(S, output_dir=tempfile.mkdtemp(), trim_keep_chars=100, trim_marker='<cut {omitted}>')
+        out = cc.trim_output({'tool_name': 'Bash', 'tool_response': r}, {}, s, 's')['stdout']
+        self.assertEqual(out, 'a' * 100 + '\n<cut 20,000>\n' + 'c' * 100)
+
+    def test_stats_parts_order_and_texts(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        s = dict(S, stats_parts=['turn', 'context'], stats_separator=' | ', stats_texts={'prefix': '', 'context': '{tokens} tok'})
+        line = cc.stats_line({'transcript_path': path}, s, {}, now, CLEAN)
+        self.assertTrue(line.startswith('this turn $'), line)
+        self.assertIn(' | 355,000 tok', line)
 
 
 class SettingsSources(unittest.TestCase):

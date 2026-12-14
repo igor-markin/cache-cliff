@@ -73,7 +73,6 @@ DEFAULTS = {
     'diet_remind_chars': 100000,     # nudge again only after this many more characters came from tools
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
-    'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
     'trim_big_output': True,    # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
                                 # its first and last long_output_chars/2 characters and the file path
     'output_dir': '',
@@ -87,14 +86,72 @@ DEFAULTS = {
     'handoff_prompt': ('Write a handoff so a fresh session can continue this task without this conversation. Keep it under '
                        '{handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, '
                        'commands and links; Decisions and constraints; Open questions. Facts only, no history. Save it to '
-                       '{work_dir}/handoff.md and reply with only the file path and one line on what is left.'),
+                       '{handoff_file} (a new file: do not overwrite anything){latest}. Reply with only the file path '
+                       'and one line on what is left.'),
+    'handoff_file': 'handoff-{date}-{time}-{session8}.md',  # in work_dir; never overwritten: -2, -3 are added
+    'handoff_latest': 'handoff-latest.md',   # also save a copy under this name in work_dir; '' = no copy
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
+    'state_dir': '',            # per-session state and trimmed output; '' = ~/.claude/cache-cliff
+    # --- Every text you see. {name} fields are filled in; see docs/how-it-works.md#texts ---
+    'hint_text': ('🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} '
+                  'steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} '
+                  'handoff tokens (Anthropic list prices, {model}). {advice}'),
+    'hint_cold_text': 'The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. ',
+    'hint_warm_text': ' Cache {cache}.',
+    'hint_share_text': ', {pct} of the {compact} tokens where Claude Code compacts ({source})',
+    'hint_measured_text': 'measured from this session, cache miss {miss}',
+    'hint_estimate_text': ('ESTIMATE, no transcript here: {calibration} × ({start} start tokens + counted characters / '
+                           '{chars_per_token} + {images} image tokens); measured error: {error}'),
+    'hint_unsized_text': '; {n} attachment(s) of unknown size not included',
+    'estimate_error': 'median 7.5%, p90 21%',   # measured, docs/evidence.md; update if you recalibrate
+    'cache_warm_text': 'warm, {left} of {ttl} min left',
+    'cache_expired_text': 'expired',
+    'diet_rule': ('Keep this session cheap: every token in the context is re-read on every step. When an answer or a '
+                  'command output would be longer than {long} characters, write it to a file and put only a short '
+                  'summary and the file path in the chat. For long command output, redirect it to a file and read only '
+                  'the lines you need with {search}. Read a document in full only when its exact content matters.'),
+    'worker_note': (' For a self-contained task with a long result, you can delegate it to the cache-cliff:clean-worker '
+                    'agent: give it the whole task and the work folder {work}; it returns only a file path and a short '
+                    'summary.'),   # '' = do not mention the agent
+    'nudge_text': ('cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time '
+                   'write long output to a file and read only what you need with {search}; keep chat replies under '
+                   '{long} characters with a file link for the rest.'),
+    'block_text': ' Your message was not sent (setting on_hint=block). Send it again to continue in this session.',
+    'trim_keep_chars': 0,       # characters kept at the start and at the end of each stream; 0 = long_output_chars / 2
+    'trim_marker': ('[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines '
+                    'you need with {search}.]'),
+    'stats_parts': ['context', 'cache', 'turn', 'session', 'subagents', 'next'],   # order; drop any you do not want
+    'stats_separator': ' · ',
+    'stats_texts': {             # stats line and status line pieces; set only the keys you change
+        'prefix': '🧗 ',
+        'context': '{tokens} tokens',
+        'compacts': ' · compacts at {compact}{source}, {pct} used',
+        'compacts_source': ' ({source})',
+        'compact_off': ' · window {compact}, {pct} used (auto-compact off)',
+        'window': ' · window {window}',
+        'cache_warm': 'cache warm until {until}',
+        'cache_expired': 'cache expired',
+        'turn': 'this turn {usd}',
+        'session': 'session {usd}',
+        'unpriced': ' (+{n} without a list price)',
+        'subagents': 'subagents {n} ({kinds}) {usd}',
+        'next': 'next {steps}: {stay} here / {fresh} fresh',
+        'status_context': '{tokens}',
+        'status_compacts': ' / {compact} until compaction ({pct})',
+        'status_next': ' · next {steps}: {stay} here, {fresh} fresh',
+        'status_measuring': ' · measuring ({have}/{need} calls)',
+        'status_waiting': 'cache-cliff: waiting for the first model call',
+    },
+    'time_format': '%H:%M',     # cache expiry time in the stats line
+    'money_small_below': 0.01,  # sums below this show 4 decimals instead of 2
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
     'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
     'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
     # --- Documented by Anthropic ---
     'compact_window': 0,        # 0 = detected from CLAUDE_CODE_AUTO_COMPACT_WINDOW, autoCompactWindow settings, or auto
+    'auto_compact_tokens': 400_000,   # "auto" on current 1M models (Claude Code 2.1.334 changelog)
+    'disabled_1m_window': 200_000,    # CLAUDE_CODE_DISABLE_1M_CONTEXT=1 (model config page)
     'context_windows': {},      # override or add models: {"id": tokens}; unknown models show no window share
     'output_prices': {},        # override or add output prices: {"id": usd} or tiers [[up_to, usd], [null, usd]]
     'prices': {},               # override or add models: {"id": [input, w5m, w1h, hit]} or tiers [[up_to, [..]], [null, [..]]]
@@ -435,13 +492,13 @@ def compact_window(model, s, env=os.environ):
         v = _tokens(e.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'))
         if isinstance(v, int): return cap(v), 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
     if any(str(e.get('CLAUDE_CODE_DISABLE_1M_CONTEXT', '')).strip() in ('1', 'true') for e in envs) and win >= 1_000_000:
-        return DISABLED_1M_WINDOW, 'CLAUDE_CODE_DISABLE_1M_CONTEXT'
+        return int(s.get('disabled_1m_window') or DISABLED_1M_WINDOW), 'CLAUDE_CODE_DISABLE_1M_CONTEXT'
     for f in files:
         for v in (((f.get('modelSettings') or {}).get(model) or {}).get('autoCompactWindow'), f.get('autoCompactWindow')):
             v = _tokens(v)
             if isinstance(v, int): return cap(v), 'autoCompactWindow'
             if v == 'auto': break
-    if model in AUTO_COMPACT: return AUTO_COMPACT[model], 'auto'
+    if model in AUTO_COMPACT: return cap(int(s.get('auto_compact_tokens') or AUTO_COMPACT[model])), 'auto'
     return (win, 'window') if win else (0, '')
 
 
@@ -461,9 +518,28 @@ def subagents(path, s, since=0):
     return runs
 
 
-def cache_state(pause, ttl):
+def cache_state(pause, ttl, s=DEFAULTS):
     """'expired' after an idle break longer than the TTL, else whole minutes of the TTL left."""
-    return 'expired' if pause > ttl else f'warm, {int(ttl - pause)} of {ttl} min left'
+    return text(s, 'cache_expired_text') if pause > ttl else text(s, 'cache_warm_text', left=int(ttl - pause), ttl=ttl)
+
+
+def text(s, key, **kw):
+    """A user-facing text setting with its {fields} filled in; falls back to the default text if yours has an
+    unknown field."""
+    t = s.get(key)
+    if t is None: t = DEFAULTS[key]
+    try: return str(t).format(**kw)
+    except (KeyError, IndexError, ValueError): return str(DEFAULTS[key]).format(**kw)
+
+
+def piece(s, key, **kw):
+    t = {**DEFAULTS['stats_texts'], **(s.get('stats_texts') or {})}.get(key, '')
+    try: return str(t).format(**kw)
+    except (KeyError, IndexError, ValueError): return DEFAULTS['stats_texts'][key].format(**kw)
+
+
+def state_dir(s=None):
+    return os.path.expanduser((s or {}).get('state_dir') or STATE_DIR)
 
 
 def advice(where, s=None):
@@ -472,10 +548,30 @@ def advice(where, s=None):
     return t
 
 
-def handoff_prompt(s):
-    t = s.get('handoff_prompt') or DEFAULTS['handoff_prompt']
-    try: return t.format(handoff_tokens=s['handoff_tokens'], work_dir=s.get('work_dir') or '.claude/cache-cliff/work')
-    except (KeyError, IndexError, ValueError): return t
+def handoff_path(s, sid='', now=None, env=os.environ):
+    """A new file in work_dir named by handoff_file; an existing file is never reused (-2, -3 are added)."""
+    now = now or time.time()
+    wd = s.get('work_dir') or DEFAULTS['work_dir']
+    base = wd if os.path.isabs(os.path.expanduser(wd)) else os.path.join(env.get('CLAUDE_PROJECT_DIR') or os.getcwd(), wd)
+    base = os.path.expanduser(base)
+    safe = ''.join(ch for ch in str(sid) if ch.isalnum() or ch in '-_')
+    name = text(s, 'handoff_file', date=time.strftime('%Y-%m-%d', time.localtime(now)),
+                time=time.strftime('%H%M', time.localtime(now)), session8=safe[:8] or 'session', session=safe or 'session')
+    stem, ext = os.path.splitext(name)
+    path, n = os.path.join(base, name), 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(base, f'{stem}-{n}{ext}')
+    return path
+
+
+def handoff_prompt(s, sid='', now=None, env=os.environ):
+    path = handoff_path(s, sid, now, env)
+    latest = s.get('handoff_latest')
+    latest = DEFAULTS['handoff_latest'] if latest is None else latest
+    also = f', then save the same text to {os.path.join(os.path.dirname(path), latest)} (this copy may be replaced)' if latest else ''
+    return text(s, 'handoff_prompt', handoff_tokens=s['handoff_tokens'], work_dir=s.get('work_dir') or DEFAULTS['work_dir'],
+                handoff_file=path, latest=also)
 
 
 def decide(ev, s, now=None, state=None, env=os.environ):
@@ -512,39 +608,31 @@ def decide(ev, s, now=None, state=None, env=os.environ):
             f'model={model} stay=${stay:.4f} fresh=${fresh:.4f} unsized={st.get("unsized", 0)} hint={int(go)}')
     if not go: return None, line
     st['hinted_c'], st['hinted_at'], st['hint_cold'] = c, now, pause > ttl
-    cold = f'The cache expired ({int(pause)} min idle, TTL {ttl} min), so this turn re-writes it. ' if pause > ttl else ''
+    cold = text(s, 'hint_cold_text', idle=int(pause), ttl=ttl) if pause > ttl else ''
     cw, src = compact_window(model, s, env)
-    share = f', {c / cw:.1%} of the {cw:,} tokens where Claude Code compacts ({src})' if cw else ''
-    warm = '' if pause > ttl else f' Cache {cache_state(pause, ttl)}.'
+    share = text(s, 'hint_share_text', pct=f'{c / cw:.1%}', compact=f'{cw:,}', source=src) if cw else ''
+    warm = '' if pause > ttl else text(s, 'hint_warm_text', cache=cache_state(pause, ttl, s))
     if est:
-        how = (f'ESTIMATE, no transcript here: {s.get("estimate_calibration") or 1.0} × ({S:,} start tokens + counted '
-               f'characters / {s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens); measured error: '
-               f'median 7.5%, p90 21%')
-        if st.get('unsized'): how += f'; {st["unsized"]} attachment(s) of unknown size not included'
+        how = text(s, 'hint_estimate_text', calibration=s.get('estimate_calibration') or 1.0, start=f'{S:,}',
+                   chars_per_token=s['chars_per_token'], images=f'{st.get("image_tokens", 0):,}',
+                   error=s.get('estimate_error') or '')
+        if st.get('unsized'): how += text(s, 'hint_unsized_text', n=st['unsized'])
     else:
-        how = f'measured from this session, cache miss {miss:.1%}'
-    msg = (f'🧗 cache-cliff: {cold}Each step re-reads {c:,} tokens ({how}{share}).{warm} '
-           f'Your next {s["steps_ahead"]} steps (setting steps_ahead) cost ${stay:.2f} here vs ${fresh:.2f} '
-           f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where, s))
+        how = text(s, 'hint_measured_text', miss=f'{miss:.1%}')
+    msg = text(s, 'hint_text', cold=cold, tokens=f'{c:,}', how=how, share=share, warm=warm, steps=s['steps_ahead'],
+               stay=f'${stay:.2f}', fresh=f'${fresh:.2f}', start=f'{S:,}', handoff=f'{H:,}', model=model,
+               advice=advice(where, s))
     return msg, line
 
 
-DIET_RULE = ('Keep this session cheap: every token in the context is re-read on every step. When an answer or a '
-             'command output would be longer than {long} characters, write it to a file and put only a short summary '
-             'and the file path in the chat. For long command output, redirect it to a file and read only the lines '
-             'you need with {search}. Read a document in full only when its exact content matters.')
-
-
-WORKER_NOTE = (' For a self-contained task with a long result, you can delegate it to the cache-cliff:clean-worker '
-               'agent: give it the whole task and the work folder {work}; it returns only a file path and a short summary.')
+DIET_RULE = DEFAULTS['diet_rule']
+WORKER_NOTE = DEFAULTS['worker_note']
 
 
 def diet_rule(s):
-    t = s.get('diet_rule') or DIET_RULE
-    try: rule = t.format(long=s['long_output_chars'], search=s['search_tool'])
-    except (KeyError, IndexError, ValueError): rule = t
-    if s.get('diet_rule') or not s.get('work_dir'): return rule     # your own rule replaces everything
-    return rule + WORKER_NOTE.format(work=s['work_dir'])
+    rule = text(s, 'diet_rule', long=s['long_output_chars'], search=s['search_tool'])
+    if not s.get('work_dir'): return rule
+    return rule + text(s, 'worker_note', work=s['work_dir'])
 
 
 def diet_nudge(ev, st, s, chars):
@@ -554,12 +642,11 @@ def diet_nudge(ev, st, s, chars):
     last = st.get('nudged_at_chars')
     if last is not None and st.get('chars', 0) - last < s['diet_remind_chars']: return None
     st['nudged_at_chars'] = st.get('chars', 0)
-    return (f'cache-cliff: that {ev.get("tool_name") or "tool"} result was {chars:,} characters and is now '
-            f're-read on every step. Next time write long output to a file and read only what you need with '
-            f'{s["search_tool"]}; keep chat replies under {s["long_output_chars"]} characters with a file link for the rest.')
+    return text(s, 'nudge_text', tool=ev.get('tool_name') or 'tool', chars=f'{chars:,}', search=s['search_tool'],
+                long=s['long_output_chars'])
 
 
-BLOCK_TAIL = ' Your message was not sent (setting on_hint=block). Send it again to continue in this session.'
+BLOCK_TAIL = DEFAULTS['block_text']
 
 
 def prompt_hash(p):
@@ -583,19 +670,20 @@ def trim_output(ev, st, s, sid):
     if r.get('persistedOutputPath'): return None    # Claude Code already saved it whole and shows a short preview
     n = len(out) + len(err)
     if n <= s['big_tool_output_chars']: return None
-    d = os.path.expanduser(s.get('output_dir') or os.path.join(STATE_DIR, 'out'))
+    d = os.path.expanduser(s.get('output_dir') or os.path.join(state_dir(s), 'out'))
     os.makedirs(d, exist_ok=True)
     st['trimmed'] = st.get('trimmed', 0) + 1
     safe = ''.join(ch for ch in str(sid) if ch.isalnum() or ch in '-_')[:64] or 'session'
     path = os.path.join(d, f'{safe}-{st["trimmed"]}.txt')
     with open(path, 'w', encoding='utf-8') as f:
         f.write(out + ('\n--- stderr ---\n' + err if err else ''))
-    half = max(0, s['long_output_chars'] // 2)
+    half = max(0, int(s.get('trim_keep_chars') or s['long_output_chars'] // 2))
 
     def cut(t, keep):
         if len(t) <= 2 * keep: return t
-        return (t[:keep] + f'\n[cache-cliff: {len(t) - 2 * keep:,} of {len(t):,} characters omitted. '
-                f'Full output: {path}. Read only the lines you need with {s["search_tool"]}.]\n' + t[-keep:])
+        mark = text(s, 'trim_marker', omitted=f'{len(t) - 2 * keep:,}', total=f'{len(t):,}', path=path,
+                    search=s['search_tool'])
+        return t[:keep] + '\n' + mark + '\n' + t[-keep:]
     return dict(r, stdout=cut(out, half), stderr=cut(err, half))
 
 
@@ -635,8 +723,9 @@ def all_calls(path, sidechains=False):
     return out
 
 
-def money(x):
-    return f'${x:,.2f}' if x >= 0.01 else f'${x:,.4f}'
+def money(x, s=DEFAULTS):
+    small = s.get('money_small_below')
+    return f'${x:,.4f}' if x < (DEFAULTS['money_small_below'] if small is None else small) else f'${x:,.2f}'
 
 
 def stats_line(ev, s, st, now=None, env=os.environ):
@@ -655,51 +744,59 @@ def stats_line(ev, s, st, now=None, env=os.environ):
     unpriced = sum(1 for x in costs_ if x is None) + sum(1 for r in runs if r[1] is None)
     win = window(model, s)
     cw, src = compact_window(model, s, env)
-    head = f'🧗 {c:,} tokens'
-    if src == 'auto-compact off': head += f' · window {cw:,}, {c / cw:.0%} used (auto-compact off)'
-    elif cw: head += f' · compacts at {cw:,}' + (f' ({src})' if src != 'window' else '') + f', {c / cw:.0%} used'
-    if win and win != cw: head += f' · window {win:,}'
-    parts = [head]
-    until = time.strftime('%H:%M', time.localtime((last or now) + ttl * 60))
-    parts.append(f'cache warm until {until}' if (now - (last or now)) / 60 <= ttl else 'cache expired')
+    pct = lambda n: f'{c / n:.0%}'
+    head = piece(s, 'context', tokens=f'{c:,}')
+    if src == 'auto-compact off': head += piece(s, 'compact_off', compact=f'{cw:,}', pct=pct(cw))
+    elif cw: head += piece(s, 'compacts', compact=f'{cw:,}', pct=pct(cw),
+                           source=piece(s, 'compacts_source', source=src) if src != 'window' else '')
+    if win and win != cw: head += piece(s, 'window', window=f'{win:,}')
+    parts = {'context': head}
+    until = time.strftime(s.get('time_format') or '%H:%M', time.localtime((last or now) + ttl * 60))
+    parts['cache'] = piece(s, 'cache_warm', until=until) if (now - (last or now)) / 60 <= ttl else piece(s, 'cache_expired')
     turn = sum(x for (at, _, _), x in zip(every, costs_) if at >= turn_at and x is not None) + sum(r[3] for r in runs)
-    parts.append(f'this turn {money(turn)}')
+    parts['turn'] = piece(s, 'turn', usd=money(turn, s))
     total = sum(x for x in costs_ if x is not None) + sum(r[1] for r in runs if r[1] is not None)
-    parts.append(f'session {money(total)}' + (f' (+{unpriced} without a list price)' if unpriced else ''))
+    parts['session'] = piece(s, 'session', usd=money(total, s)) + (piece(s, 'unpriced', n=unpriced) if unpriced else '')
     if runs:
         kinds = {}
         for r in runs: kinds[r[0]] = kinds.get(r[0], 0) + 1
         what = ', '.join(f'{n} {k}' for k, n in sorted(kinds.items(), key=lambda x: -x[1]))
-        parts.append(f'subagents {len(runs)} ({what}) {money(sum(r[1] for r in runs if r[1] is not None))}')
+        parts['subagents'] = piece(s, 'subagents', n=len(runs), kinds=what,
+                                   usd=money(sum(r[1] for r in runs if r[1] is not None), s))
     if miss is not None:
         stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                             rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
-        parts.append(f'next {s["steps_ahead"]}: {money(stay)} here / {money(fresh)} fresh')
-    return ' · '.join(parts)
-
+        parts['next'] = piece(s, 'next', steps=s['steps_ahead'], stay=money(stay, s), fresh=money(fresh, s))
+    order = s.get('stats_parts') or DEFAULTS['stats_parts']
+    sep = s.get('stats_separator') if s.get('stats_separator') is not None else DEFAULTS['stats_separator']
+    out = [parts[k] for k in order if parts.get(k)]
+    return piece(s, 'prefix') + sep.join(out) if out else None
 
 def statusline(ev, s):
     """One line for Claude Code's status line: context vs window, cache state, and the two sums."""
     path = ev.get('transcript_path') or ''
     calls, last = (read_usage(path) if path and os.path.exists(path) else ([], None))
-    if not calls: return '🧗 cache-cliff: waiting for the first model call'
+    if not calls: return piece(s, 'prefix') + piece(s, 'status_waiting')
     c, S, miss, ttl, model = measure(calls, s)
     win = (ev.get('context_window') or {}).get('context_window_size') or window(model, s)
     cw, src = compact_window(model, s)
     pause = (time.time() - (last or time.time())) / 60
-    line = f'🧗 {c:,}' + (f' / {cw:,} until compaction ({c / cw:.0%})' if cw else '') \
-        + (f' · window {win:,}' if win and win != cw else '') + f' · cache {cache_state(pause, ttl)}'
-    if miss is None: return line + f' · measuring ({len(calls)}/{s["miss_rate_min_calls"]} calls)'
+    sep = s.get('stats_separator') if s.get('stats_separator') is not None else DEFAULTS['stats_separator']
+    line = piece(s, 'prefix') + piece(s, 'status_context', tokens=f'{c:,}') \
+        + (piece(s, 'status_compacts', compact=f'{cw:,}', pct=f'{c / cw:.0%}') if cw else '') \
+        + (piece(s, 'window', window=f'{win:,}') if win and win != cw else '') + sep + 'cache ' + cache_state(pause, ttl, s)
+    if miss is None: return line + piece(s, 'status_measuring', have=len(calls), need=s['miss_rate_min_calls'])
     stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s, c),
                         rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
-    return line + f' · next {s["steps_ahead"]}: ${stay:.2f} here, ${fresh:.2f} fresh'
-
+    return line + piece(s, 'status_next', steps=s['steps_ahead'], stay=f'${stay:.2f}', fresh=f'${fresh:.2f}')
 
 def main():
     try:
+        global STATE_DIR
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
-        if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin
-            print(handoff_prompt(load_settings()))
+        STATE_DIR = state_dir(load_settings())
+        if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin; argv[2] = session id
+            print(handoff_prompt(load_settings(), sys.argv[2] if len(sys.argv) > 2 else ''))
             return
         if mode == 'settings':                  # for the /cache-cliff:settings skill; no stdin
             print(settings_report())
@@ -761,7 +858,7 @@ def main():
             except OSError: pass
         if not msg: return
         if block:
-            print(json.dumps({'decision': 'block', 'reason': msg + BLOCK_TAIL}, ensure_ascii=False))
+            print(json.dumps({'decision': 'block', 'reason': msg + text(s, 'block_text')}, ensure_ascii=False))
             return
         show = s['show_to']
         if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'
