@@ -657,9 +657,13 @@ def clock(s, ts):
     return time.strftime(fmt, lt) + (' UTC' if not tz and lt.tm_gmtoff == 0 else '')
 
 
-def stats_in_reply(s):
+def stats_in_reply(s, prompt=''):
+    """In Projects a turn also starts for a GitHub event, a scheduled check or another session's report; only a
+    person's message gets the line there (its wake has from="human"), so the line is not repeated on every event."""
     v = s.get('stats_in_reply', 'auto')
-    return surface(s) == 'project' if v == 'auto' else v == 'on'
+    on = surface(s) == 'project' if v == 'auto' else v == 'on'
+    if on and isinstance(prompt, str) and '<wake' in prompt and 'from="human"' not in prompt: return False
+    return on
 
 
 def text(s, key, **kw):
@@ -1592,7 +1596,7 @@ def main():
                     f.write(fmt_log_line(line) + '\n')
             except OSError: pass
         extra = ''
-        if stats_in_reply(s):
+        if stats_in_reply(s, ev.get('prompt')):
             sl = stats_line(ev, s, st, now)
             if sl: extra = checked(s, 'stats in reply', text(s, 'stats_in_reply_text', line=sl), 'stats_in_reply_text', one_line=True)
         if not msg:

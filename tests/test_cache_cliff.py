@@ -804,6 +804,11 @@ class StatsInReply(unittest.TestCase):
         self.assertRegex(ctx, r'once per turn: at the end of your last message.*: 🧗 ESTIMATE \(no transcript\) ')
         self.assertIsNone(cc.hook_output_problems('UserPromptSubmit', out))
 
+    def test_only_a_persons_message_in_projects(self):
+        self.assertTrue(cc.stats_in_reply(dict(S, surface='project'), '<wake reason="mention"><message from="human">hi</message></wake>'))
+        self.assertFalse(cc.stats_in_reply(dict(S, surface='project'), '<wake reason="external-event"><event source="github"/></wake>'))
+        self.assertTrue(cc.stats_in_reply(dict(S, surface='project'), 'plain prompt'))
+
     def test_cli_and_off_do_not(self):
         self.assertNotIn('once per turn', self.run_prompt({}))
         self.assertNotIn('once per turn', self.run_prompt({'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}, {'stats_in_reply': 'off'}))
