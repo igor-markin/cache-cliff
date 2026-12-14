@@ -49,6 +49,17 @@ class Formula(unittest.TestCase):
         self.assertGreater(cold[0], warm[0])
         self.assertGreater(cold[0], cold[1])
 
+    def test_remind_leaves_out_this_turn_and_adds_the_handoff_turn(self):
+        # this turn runs here either way, so its cold re-write is on neither side; fresh pays one more warm turn here
+        # (c re-read + H output) and then (S + H) as before; both count the 10 steps after this one
+        c, S_, H, miss = 271_593, 89_458, 4000, 0.0285
+        step = (1 - miss) * 0.05 + miss * 2
+        stay, fresh = cc.costs(c, S_, H, 10, miss, 60, 10**6, self.P, handoff_out=20.0)
+        self.assertAlmostEqual(stay, c * 10 * step * 4 / 1e6)
+        self.assertAlmostEqual(fresh, c * step * 4 / 1e6 + H * 20 / 1e6 + (S_ + H) * (2 + 9 * step) * 4 / 1e6)
+        self.assertLess(stay, fresh)                                  # with block it would move: the re-write is avoidable
+        self.assertGreater(*cc.costs(c, S_, H, 10, miss, 60, 10**6, self.P))
+
     def test_more_misses_cost_more(self):
         self.assertLess(cc.costs(200_000, 30_000, 0, 10, 0.0, 60, 1, self.P)[0],
                         cc.costs(200_000, 30_000, 0, 10, 0.1, 60, 1, self.P)[0])
@@ -262,6 +273,12 @@ class FormulaSettings(unittest.TestCase):
 
 
 class Prices(unittest.TestCase):
+    def test_unpriced_model_says_how_it_is_priced(self):
+        msg = cc.fmt_hint(S, 'cli', False, 355000, 30000, 4000, 0.005, 60, 2, 'claude-x-1', 0.85, 0.34, 400000, 'auto')
+        self.assertIn('(Anthropic list prices, claude-x-1, priced as claude-opus-5-5)', msg)
+        self.assertIn('(Anthropic list prices, claude-sonnet-5)', msg.replace('claude-x-1, priced as claude-opus-5-5', 'claude-sonnet-5'))
+        self.assertEqual(cc.rates('claude-sonnet-5', S), (2.00, 2.50, 4.00, 0.20))
+
     def test_fable_5_1_from_pricing_page(self):
         # https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-14
         self.assertEqual(cc.rates('claude-fable-5-1', S), (10.00, 12.50, 20.00, 0.25))
@@ -291,7 +308,7 @@ class ContextAndTrim(unittest.TestCase):
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': path}, S, now=now, state={})[0]
-        self.assertIn('88.8% of the 400,000 tokens where Claude Code compacts (auto)', msg)
+        self.assertIn('88.8% of 400,000 tokens; Claude Code compacts at or before that point (auto)', msg)
         self.assertIn('Cache warm, 58 of 60 min left.', msg)
         cold = transcript([(now - 7200 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': cold}, S, now=now, state={})[0]
@@ -415,6 +432,14 @@ class CompactWindow(unittest.TestCase):
                          (300_000, 'your setting'))
         self.assertEqual(cc.compact_window('claude-unknown', S, self.env()), (0, ''))
 
+    def test_disable_1m_caps_every_value_at_200k(self):
+        e = self.env(CLAUDE_CODE_DISABLE_1M_CONTEXT='1', CLAUDE_CODE_AUTO_COMPACT_WINDOW='500000')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (200_000, 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'))
+        e = self.env(user={'autoCompactWindow': 150000}, CLAUDE_CODE_DISABLE_1M_CONTEXT='1')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (150_000, 'autoCompactWindow'))
+        e = self.env(CLAUDE_CODE_DISABLE_1M_CONTEXT='1', DISABLE_AUTO_COMPACT='1')
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (200_000, 'auto-compact off'))
+
 
 class Subagents(unittest.TestCase):
     def test_counts_types_and_cost(self):
@@ -528,7 +553,7 @@ class SettingsSources(unittest.TestCase):
         self.assertEqual(src['on_hint'], ('remind', 'default'))
         r = cc.fmt_settings_report(env)
         self.assertIn('| `steps_ahead` | `6` | <project>/.claude/cache-cliff.json |', r)
-        self.assertIn('/plugin configure cache-cliff@cache-cliff', r)
+        self.assertIn('(`/plugin` → Installed → cache-cliff → Configure options)', r)
 
     def test_defaults_on_except_block(self):
         for k in ('trim_big_output', 'stats_line', 'output_diet'): self.assertIs(cc.DEFAULTS[k], True, k)
@@ -634,7 +659,7 @@ class ConfigSchema(unittest.TestCase):
             '~/.claude/cache-cliff.json: "on_hint" must be one of remind, block (got "stop")',
             '~/.claude/cache-cliff.json: "steps_ahead" must be a number (got "ten")',
             '~/.claude/cache-cliff.json: unknown setting "nope"',
-            '~/.claude/cache-cliff.json: "stats_parts" items must be among context, compacted, cache, turn, session, subagents, next',
+            '~/.claude/cache-cliff.json: "stats_parts" items must be among context, compacted, cache, turn, session, subagents, next, agents, files',
             'env CACHE_CLIFF_MIN_CONTEXT_TOKENS: "min_context_tokens" must be a number (got "abc")'])
         self.assertIn('**Ignored, not valid:**', cc.fmt_settings_report(env))
 
@@ -806,7 +831,7 @@ class StatsWithoutTranscript(unittest.TestCase):
         s = dict(S, stats_style='short')     # no transcript: the subscription default, 1 hour
         warm = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={})
         line = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={}, in_reply=True)
-        self.assertRegex(line, r' · cache till \d\d:\d\d( UTC)? or later · ')
+        self.assertRegex(line, r' · cache ≥ \d\d:\d\d( UTC)? · ')
         self.assertEqual(line.split(' · ', 2)[2], warm.split(' · ', 2)[2])
 
     def test_payoff_after_one_step_has_its_own_text(self):
@@ -825,6 +850,16 @@ class StatsWithoutTranscript(unittest.TestCase):
 
 
 class StatsInReply(unittest.TestCase):
+    def test_turn_agents_and_files_in_short_line(self):
+        d = dict(c=136_000, cw=384_000, src='auto', win=500_000, turn=None, total=None, unpriced=0, runs=0, kinds=[],
+                 runs_usd=0, until='16:30', warm=True, est=True, compacted=None, ttl=60, in_reply=True, stay=0.42,
+                 fresh=0.89, agents=['sonnet', 'haiku'], files=2)
+        s = dict(S, stats_style='short')
+        self.assertEqual(cc.fmt_stats(s, d),
+                         '🧗 Est. 136K/384K (35%) · cache ≥ 16:30 · 10 steps $0.42 · new $0.89 · 1 haiku, 1 sonnet · 2 files')
+        self.assertEqual(cc.fmt_stats(s, dict(d, agents=[], files=1)),
+                         '🧗 Est. 136K/384K (35%) · cache ≥ 16:30 · 10 steps $0.42 · new $0.89 · 1 file')
+
     """Projects does not show the Stop hook's systemMessage (measured 2026-12-14): Claude gets the line at each prompt."""
     def run_prompt(self, env, settings=None):
         import subprocess, tempfile
@@ -881,6 +916,21 @@ class PayoffSteps(unittest.TestCase):
 
 
 class Compaction(unittest.TestCase):
+    def test_history_rewritten_after_compaction_is_not_new_calls(self):
+        def call(i, at, n):
+            return json.dumps({'type': 'assistant', 'uuid': f'u{i}', 'timestamp': at,
+                               'message': {'id': f'm{i}', 'model': 'claude-opus-5-5',
+                                           'usage': {'input_tokens': 1, 'cache_read_input_tokens': n}}})
+        lines = [call(1, '2026-10-12T15:00:00Z', 50_000), call(2, '2026-10-12T16:00:00Z', 60_000),
+                 json.dumps({'type': 'system', 'subtype': 'compact_boundary', 'timestamp': '2026-10-13T06:25:00Z'}),
+                 call(1, '2026-10-12T15:00:00Z', 50_000), call(2, '2026-10-12T16:00:00Z', 60_000),   # copies
+                 call(3, '2026-10-13T06:26:00Z', 20_000),
+                 json.dumps({'type': 'queue-operation', 'timestamp': '2026-10-13T08:00:00Z'})]
+        with tempfile.NamedTemporaryFile('w', suffix='.jsonl', delete=False) as f: f.write('\n'.join(lines) + '\n')
+        calls, last = cc.read_usage(f.name)
+        self.assertEqual([u['cache_read_input_tokens'] for _, _, u in calls], [20_000])
+        self.assertEqual(last, cc._ts('2026-10-13T06:26:00Z'))      # the last model call, not the queue line
+
     """Projects compacted a thread at 384K while the line said 297K/500K (14.12): the percentage override was ignored."""
     def hook(self, mode, ev, home, env=None):
         import subprocess

@@ -115,11 +115,13 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 | `window` | ` · window {window}`, only when the window differs from the compaction point |
 | `compacted`, `short_compacted` | `compacted`, `compacted` (add `{time}` for when): after a compaction, for your next `compacted_label_turns` (3) messages. The time comes from the `SessionStart` (`source: compact`) or `PostCompact` hook |
 | `cache_warm`, `cache_expired` | `cache warm until {until}`, `cache expired` |
-| `cache_from`, `short_cache_from` | `cache warm until {until} or later`, `cache till {until} or later`: in the line added to the reply (`stats_in_reply`) with a 1-hour TTL. The line is made at the prompt and every call in the reply renews the cache, so prompt time + TTL is the earliest expiry |
+| `cache_from`, `short_cache_from` | `cache warm until {until} or later`, `cache ≥ {until}`: in the line added to the reply (`stats_in_reply`) with a 1-hour TTL. The line is made at the prompt and every call in the reply renews the cache, so prompt time + TTL is the earliest expiry |
 | `cache_ttl`, `short_cache_ttl` | `cache lives {ttl} min, then re-written`, `cache {ttl} min, then cold`: the same with a 5-minute TTL, which usually runs out before the reply is read; the `next` sums then assume a cold first step |
 | `turn`, `session`, `unpriced` | `this turn {usd}`, `session {usd}`, ` (+{n} without a list price)` |
 | `subagents` | `subagents {n} ({kinds}) {usd}`, where kinds are `2 cache-cliff:clean-worker, 1 Explore` (most first) |
 | `next` | `next {steps}: {stay} here / {fresh} fresh` |
+| `agents`, `short_agents` | `agents this turn: {models}`, `{models}`: the Agent calls of this turn by model (`1 haiku, 1 sonnet`; `agent` when the call named no model); left out when there were none. Counted from the Agent tool's input at PostToolUse, so it works without a transcript |
+| `files`, `short_files` | `{n} tool outputs saved to a file this turn`, `{n} {files}` (`1 file`, `2 files`): tool outputs that went to a file this turn: Bash outputs cut by `trim_big_output`, and outputs Claude Code saved to a file itself (`persistedOutputPath`); left out when there were none |
 
 Example:
 
@@ -130,13 +132,15 @@ Example:
 The same line added to a reply in Claude Projects (short style; no transcript there, so the TTL is the subscription default, 1 hour):
 
 ```text
-🧗 Est. 134K/400K (33%) · cache till 16:02 or later · 10 steps $0.42 · new $0.89
+🧗 Est. 134K/384K (35%) · cache ≥ 16:02 · 10 steps $0.42 · new $0.89 · 1 haiku · 2 files
 ```
+
+The line is made at the prompt, before the reply runs. When an agent finishes or an output is cut during the reply, cache-cliff gives Claude the line again with the new counts (`stats_in_reply_update_text`), and Claude uses the latest one.
 
 With `cache_ttl_minutes: 5` (API key or usage credits) the next steps are priced with a cold first step:
 
 ```text
-🧗 Est. 134K/400K (33%) · cache 5 min, then cold · 10 steps $0.99 · new $0.61
+🧗 Est. 134K/384K (35%) · cache 5 min, then cold · 10 steps $0.99 · new $0.61
 ```
 
 ## Status line

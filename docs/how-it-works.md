@@ -42,10 +42,21 @@ r     = hit / input
 w     = (w1 if ttl ≥ 60 else w5) / input
 step  = (1 − miss)·r + miss·w
 first = w if idle > ttl else step
+
+on_hint: remind (default): this turn runs in this session either way, so its cost (a cold re-write included)
+is on neither side; both count the N steps after it, and the fresh side also pays the turn that writes the handoff:
+stay  = C · N·step · input(C) · price_multiplier / 1e6
+fresh = (C·step·input(C) + H·output(C) + (S + H) · (w + (N − 1)·step) · input(S + H)) · price_multiplier / 1e6
+
+on_hint: block (the prompt is stopped, you start fresh before this turn):
 stay  = C · (first + (N − 1)·step) · input(C) · price_multiplier / 1e6
 fresh = (S + H) · (w + (N − 1)·step) · input(S + H) · price_multiplier / 1e6
-hint  = C ≥ min_context_tokens  and  stay > fresh  and  (no earlier hint or C ≥ last + remind_every_tokens)
+
+hint  = C ≥ min_context_tokens  and  fresh < stay · (1 − min_saving_pct / 100)
+        and  (no earlier hint or C ≥ last + remind_every_tokens)
 ```
+
+`idle` is the time since the last model call of the main conversation. With `block_on: cache_expired` the block formula is used only when the cache expired, since only then is the prompt stopped. The stats line's `next` sums use the block formula: they answer "what if I start fresh before my next prompt".
 
 - `N` = `steps_ahead`, `H` = `handoff_tokens`.
 - `input(x)` is the input price at the tier for a prompt of `x` tokens.
