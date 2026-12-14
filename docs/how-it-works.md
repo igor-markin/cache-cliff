@@ -119,7 +119,7 @@ The line is the Stop hook's `systemMessage`, "Warning message shown to the user"
 ```text
 rule (SessionStart): answers or output longer than long_output_chars → a file, plus a summary and the path in chat
 nudge (PostToolUse): one tool result > big_tool_output_chars text characters; again only after diet_remind_chars more
-trim (PostToolUse, Bash, trim_big_output): stdout + stderr > big_tool_output_chars
+trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > big_tool_output_chars
        and no persistedOutputPath → save the whole output to output_dir;
        Claude sees the first and last long_output_chars / 2 characters of each stream, plus the path
 ```
@@ -133,6 +133,27 @@ trim (PostToolUse, Bash, trim_big_output): stdout + stderr > big_tool_output_cha
 - `/cache-cliff:handoff` (`skills/handoff/SKILL.md`) runs `cache_cliff.py handoff-prompt`, which prints `handoff_prompt` with `{handoff_tokens}` and `{work_dir}` filled in.
 - Claude then writes the handoff to `{work_dir}/handoff.md` and replies with only the path. After that: `/clear` and paste it, or start a new thread with it.
 - The skill's command reads `cache-cliff.json` files and `CACHE_CLIFF_*` variables. Plugin options (`/plugin configure`) reach only hooks ("Exported to the process" for hook commands, [plugins reference](https://code.claude.com/docs/en/plugins-reference#environment-variables)), so set `handoff_prompt` in a file or a variable.
+
+## Settings commands
+
+- `/cache-cliff:settings` runs `cache_cliff.py settings`. It prints every setting with its value and source.
+- Sources, highest priority first:
+  1. `CACHE_CLIFF_<NAME>` environment variables;
+  2. plugin options, read from `CLAUDE_PLUGIN_OPTION_<NAME>` in hooks or from `pluginConfigs["cache-cliff@cache-cliff"].options` in `~/.claude/settings.json` ([settings reference](https://code.claude.com/docs/en/settings-reference#pluginconfigs));
+  3. `<project>/.claude/cache-cliff.json`;
+  4. `~/.claude/cache-cliff.json`;
+  5. the default.
+
+## Estimate without a transcript (off by default)
+
+```text
+C_est = fresh_start_tokens + counted_characters / chars_per_token + image_tokens
+```
+
+- `counted_characters` are the prompts, tool inputs and outputs, and replies the hooks saw.
+- The hint uses `miss_rate` and the TTL default.
+- It is marked ESTIMATE.
+- Measured accuracy is in [evidence.md](evidence.md#estimate-without-a-transcript).
 
 ## clean-worker
 

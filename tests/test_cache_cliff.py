@@ -293,8 +293,10 @@ class ContextAndTrim(unittest.TestCase):
     def bash(self, out, err=''):
         return {'tool_name': 'Bash', 'tool_response': {'stdout': out, 'stderr': err, 'interrupted': False, 'isImage': False}}
 
-    def test_trim_off_by_default(self):
-        self.assertIsNone(cc.trim_output(self.bash('x' * 50_000), {}, S, 's'))
+    def test_trim_on_by_default_and_can_be_off(self):
+        s = dict(S, output_dir=tempfile.mkdtemp())
+        self.assertIsNotNone(cc.trim_output(self.bash('x' * 20_000), {}, s, 's'))
+        self.assertIsNone(cc.trim_output(self.bash('x' * 20_000), {}, dict(s, trim_big_output=False), 's'))
 
     def test_trim_saves_whole_output(self):
         d = tempfile.mkdtemp()
@@ -440,3 +442,28 @@ class Handoff(unittest.TestCase):
         self.assertIn('under 2000 tokens', p)
         self.assertIn('notes/handoff.md', p)
         self.assertEqual(cc.handoff_prompt(dict(S, handoff_prompt='Short {handoff_tokens}.')), 'Short 4000.')
+
+
+class SettingsSources(unittest.TestCase):
+    def test_precedence_and_report(self):
+        home, proj = tempfile.mkdtemp(), tempfile.mkdtemp()
+        os.makedirs(os.path.join(home, '.claude')); os.makedirs(os.path.join(proj, '.claude'))
+        with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f: json.dump({'steps_ahead': 5, 'handoff_tokens': 3000}, f)
+        with open(os.path.join(proj, '.claude', 'cache-cliff.json'), 'w') as f: json.dump({'steps_ahead': 6}, f)
+        with open(os.path.join(home, '.claude', 'settings.json'), 'w') as f:
+            json.dump({'pluginConfigs': {'cache-cliff@cache-cliff': {'options': {'min_context_tokens': 50000, 'stats_line': False}}}}, f)
+        env = {'HOME': home, 'CLAUDE_PROJECT_DIR': proj, 'CACHE_CLIFF_HANDOFF_TOKENS': '2500'}
+        src = cc.load_settings_sources(env)
+        self.assertEqual(src['steps_ahead'], (6, '<project>/.claude/cache-cliff.json'))
+        self.assertEqual(src['handoff_tokens'], (2500, 'env CACHE_CLIFF_HANDOFF_TOKENS'))
+        self.assertEqual(src['min_context_tokens'], (50000, 'plugin options'))
+        self.assertEqual(src['stats_line'], (False, 'plugin options'))
+        self.assertEqual(src['on_hint'], ('remind', 'default'))
+        r = cc.settings_report(env)
+        self.assertIn('| `steps_ahead` | `6` | <project>/.claude/cache-cliff.json |', r)
+        self.assertIn('/plugin configure cache-cliff@cache-cliff', r)
+
+    def test_defaults_on_except_block(self):
+        for k in ('trim_big_output', 'stats_line', 'output_diet'): self.assertIs(cc.DEFAULTS[k], True, k)
+        self.assertEqual(cc.DEFAULTS['on_hint'], 'remind')
+        self.assertTrue(cc.DEFAULTS['work_dir'])

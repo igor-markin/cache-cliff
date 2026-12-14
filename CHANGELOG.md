@@ -13,8 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `clean-worker` sets `omitClaudeMd: true`.
 - `/cache-cliff:handoff` writes the handoff to `work_dir/handoff.md` using the new `handoff_prompt` setting; the hint's advice is now the settings `advice_cli` and `advice_project`.
 - docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
+- `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.
+- `trim_big_output` is now on by default. Everything is on by default except blocking and the no-transcript estimate, which stays off after measurement (docs/evidence.md).
 - `cache_cliff.py statusline`: one status line with context vs window, cache state and both sums.
-- `trim_big_output` (off by default): a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
+- `trim_big_output`: a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
 - Plugin subagent `cache-cliff:clean-worker`: does a self-contained task with no conversation history, saves the full result in `work_dir` and returns only the path and a short summary. The session-start rule mentions it.
 - `on_hint: block` stops the message that triggers a hint, once, and shows the hint with your original message; resend it to continue. `block_on: cache_expired` blocks only when the cache expired after an idle break. Default stays `remind`.
 - Price for Claude Fable 5.1 (input $10, 5m write $12.50, 1h write $20, cache hit $0.25 per MTok, from the pricing page, checked 2026-12-14).

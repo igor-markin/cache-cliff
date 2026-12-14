@@ -74,7 +74,7 @@ DEFAULTS = {
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
     'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
-    'trim_big_output': False,   # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
+    'trim_big_output': True,    # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
                                 # its first and last long_output_chars/2 characters and the file path
     'output_dir': '',
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
@@ -262,23 +262,57 @@ def tally(st, m, now):
     st['last'] = now
 
 
+PLUGIN_ID = 'cache-cliff@cache-cliff'
+
+
+def _cast(v, e):
+    if isinstance(v, bool): return e if isinstance(e, bool) else str(e).strip().lower() in ('1', 'true', 'yes', 'on')
+    if isinstance(v, (int, float)) and not isinstance(v, bool): return type(v)(float(e))
+    if isinstance(v, list): return e if isinstance(e, list) else [x.strip() for x in str(e).split(',') if x.strip()]
+    return e
+
+
+def load_settings_sources(env=os.environ):
+    """{key: (value, source)}. Precedence: CACHE_CLIFF_* env > plugin options (/plugin configure: hook env
+    CLAUDE_PLUGIN_OPTION_*, or pluginConfigs in ~/.claude/settings.json) > <project>/.claude/cache-cliff.json >
+    ~/.claude/cache-cliff.json > default."""
+    home = env.get('HOME') or os.path.expanduser('~')
+    out = {k: (v, 'default') for k, v in DEFAULTS.items()}
+    for path, label in ((os.path.join(home, '.claude', 'cache-cliff.json'), '~/.claude/cache-cliff.json'),
+                        (os.path.join(env.get('CLAUDE_PROJECT_DIR', '.'), '.claude', 'cache-cliff.json'),
+                         '<project>/.claude/cache-cliff.json')):
+        try:
+            with open(path, encoding='utf-8') as f:
+                for k, v in json.load(f).items(): out[k] = (v, label)
+        except (OSError, ValueError, AttributeError): pass
+    try:
+        with open(os.path.join(home, '.claude', 'settings.json'), encoding='utf-8') as f:
+            opts = ((json.load(f).get('pluginConfigs') or {}).get(PLUGIN_ID) or {}).get('options') or {}
+    except (OSError, ValueError, AttributeError): opts = {}
+    for k, v in DEFAULTS.items():
+        if isinstance(v, dict): continue
+        for val, label in ((opts.get(k), 'plugin options'), (env.get('CLAUDE_PLUGIN_OPTION_' + k.upper()), 'plugin options'),
+                           (env.get('CACHE_CLIFF_' + k.upper()), 'env CACHE_CLIFF_' + k.upper())):
+            if val in (None, ''): continue
+            try: out[k] = (_cast(v, val), label)
+            except ValueError: pass
+    return out
+
+
 def load_settings(env=os.environ):
-    s = dict(DEFAULTS)
-    for path in (os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff.json'),
-                 os.path.join(env.get('CLAUDE_PROJECT_DIR', '.'), '.claude', 'cache-cliff.json')):
-        try:
-            with open(path, encoding='utf-8') as f: s.update(json.load(f))
-        except (OSError, ValueError): pass
-    for k, v in DEFAULTS.items():   # plugin options (/config) win over files; CACHE_CLIFF_* env wins over all
-        e = env.get('CACHE_CLIFF_' + k.upper()) or env.get('CLAUDE_PLUGIN_OPTION_' + k.upper())
-        if e in (None, '') or isinstance(v, dict): continue
-        try:
-            if isinstance(v, bool): s[k] = e.strip().lower() in ('1', 'true', 'yes', 'on')
-            elif isinstance(v, (int, float)): s[k] = type(v)(float(e))
-            elif isinstance(v, list): s[k] = [x.strip() for x in e.split(',') if x.strip()]
-            else: s[k] = e
-        except ValueError: pass
-    return s
+    return {k: v for k, (v, _) in load_settings_sources(env).items()}
+
+
+def settings_report(env=os.environ):
+    """Markdown table of every effective setting, its source, and how to change it."""
+    rows = ['| Setting | Value | Source |', '|---|---|---|']
+    for k, (v, src) in load_settings_sources(env).items():
+        val = json.dumps(v, ensure_ascii=False)
+        if len(val) > 80: val = val[:77] + '…'
+        rows.append(f'| `{k}` | `{val}` | {src} |')
+    return ('cache-cliff settings, highest priority first: `CACHE_CLIFF_<NAME>` environment variable; plugin options '
+            '(`/plugin configure cache-cliff@cache-cliff`); `<project>/.claude/cache-cliff.json`; '
+            '`~/.claude/cache-cliff.json`; default. Lists are comma-separated in env.\n\n' + '\n'.join(rows))
 
 
 def _ts(s):
@@ -661,6 +695,9 @@ def main():
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
         if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin
             print(handoff_prompt(load_settings()))
+            return
+        if mode == 'settings':                  # for the /cache-cliff:settings skill; no stdin
+            print(settings_report())
             return
         ev = json.load(sys.stdin)
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'

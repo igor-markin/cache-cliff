@@ -63,6 +63,28 @@ Covered by end-to-end tests of the real hook command. Behaviour in a live intera
 - **By model,** as a share of the spend after the first hint: Opus 5.5 20.8%, Sonnet 5.5 26.6%, Haiku 5.5 53.8%, Fable 5.2 0.7%.
 - **Caveat:** this models "if the hint had been followed". A fresh session may need a different number of steps.
 
+## Estimate without a transcript
+
+**Question:** can the no-transcript estimate (`estimate_without_transcript`, for Claude Projects) be on by default?
+
+**Method** (14.12, offline, free; `scripts/dev/estimate_eval.py`):
+- At each of 8,175 prompts in 771 local Claude Code sessions with enough calls, the estimate `C_est = S + chars / 2.2 + image_tokens` was compared with the real `C` from usage.
+- `chars` are counted as the hooks count them.
+- `S` was 78,086, the median of the real session starts.
+- The same hint rule was applied both ways: the estimate used the median miss rate of 1.3%, the real side its measured miss.
+
+| Measure | Result |
+|---|---|
+| Context error, absolute | median 15.2%, p90 27.9% |
+| Signed median | −14.6% (it underestimates: thinking, system and tool definitions are not seen as text) |
+| Hint decision agrees | 85.4% |
+| Estimate hints when the real rule would not | 0.5% |
+| Estimate misses a real hint | 14.1% |
+
+**Decision:** off by default.
+- A wrong hint is rare (0.5%), but one in seven real hints would be missed, and the context figure is off by about 15%.
+- These sessions are Claude Code sessions. Project threads were not measured: **not verified**.
+
 ## Languages
 
 All money and token figures come from the token counts Anthropic returns for each call, so they are exact in any language. The output-diet thresholds are in characters, like Claude Code's own output limits.

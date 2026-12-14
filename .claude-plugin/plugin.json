@@ -141,8 +141,8 @@
     "trim_big_output": {
       "type": "boolean",
       "title": "Save big Bash output to a file",
-      "description": "On: a Bash result above big_tool_output_chars is saved whole to a file; Claude sees its start, its end and the file path.",
-      "default": false
+      "description": "On (default): a Bash result above big_tool_output_chars is saved whole to a file; Claude sees its start, its end and the file path.",
+      "default": true
     },
     "work_dir": {
       "type": "string",

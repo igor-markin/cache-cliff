@@ -94,10 +94,12 @@ Note: Claude's own words cost about the same in a file as in the chat; the savin
 
 ## Keep long results out of the context
 
-- **Save big Bash output to a file** (`trim_big_output: true`, off by default). A Bash result above `big_tool_output_chars` is saved whole to a file in `output_dir`. Claude sees its first and last `long_output_chars / 2` characters and the file path, and reads more with ripgrep when it needs to. This uses the documented `PostToolUse` `updatedToolOutput` ([hooks reference](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)). The command still runs exactly as Claude wrote it; only what Claude sees is shortened. Only Bash, because its output shape is documented. Above about 30,000 characters Claude Code already saves the whole output to a file and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)); cache-cliff leaves those results alone, so in practice it covers results between `big_tool_output_chars` and that limit.
+- **Save big Bash output to a file** (`trim_big_output`, on by default). A Bash result above `big_tool_output_chars` is saved whole to a file in `output_dir`. Claude sees its first and last `long_output_chars / 2` characters and the file path, and reads more with ripgrep when it needs to. This uses the documented `PostToolUse` `updatedToolOutput` ([hooks reference](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)). The command still runs exactly as Claude wrote it; only what Claude sees is shortened. Only Bash, because its output shape is documented. Above about 30,000 characters Claude Code already saves the whole output to a file and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)); cache-cliff leaves those results alone, so in practice it covers results between `big_tool_output_chars` and that limit.
 - **Clean worker agent** `cache-cliff:clean-worker`. For a self-contained task with a long result: research, a review, an analysis, a generated document. It starts with no conversation history (subagents run "in its own context window"), writes the full result to a file in `work_dir` and returns only the path and a short summary. Give it the whole task in one message. It sets `omitClaudeMd: true`, so it starts without your CLAUDE.md files; per the [subagent docs](https://code.claude.com/docs/en/sub-agents#what-loads-at-startup) it still gets its own system prompt plus environment details, the task message, managed policy CLAUDE.md, a git status snapshot when in a repository, and (if it can message) the roster of named agents. It never gets your conversation, output style or the skills you used. Plugin subagents load in Claude Code; claude.ai chat ignores plugin agents and hooks except in the unified Claude experience ([component support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)).
 
 ## Where to configure
+
+Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except blocking (`on_hint: remind`) and the no-transcript estimate (see [evidence](docs/evidence.md#estimate-without-a-transcript)).
 
 Every setting has the same name everywhere. Precedence: `CACHE_CLIFF_*` environment variables, then plugin options, then `<project>/.claude/cache-cliff.json`, then `~/.claude/cache-cliff.json`.
 
@@ -190,9 +192,9 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `block_on` | `any_hint` | with `on_hint: block`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
-| `estimate_without_transcript` | `false` | Projects: estimate `C` from counted characters; the hint says ESTIMATE |
+| `estimate_without_transcript` | `false` | Projects: estimate `C` from counted characters; the hint says ESTIMATE. Off: measured error median 15%, p90 28%, and it missed 14% of the hints ([evidence](docs/evidence.md#estimate-without-a-transcript)) |
 | `chars_per_token` | `0` | your calibration for the estimate (compare `log_file` with a session that has a transcript) |
-| `trim_big_output` | `false` | Bash only: save a result above `big_tool_output_chars` to a file, Claude sees its start, end and path |
+| `trim_big_output` | `true` | Bash only: save a result above `big_tool_output_chars` to a file, Claude sees its start, end and path |
 | `output_dir` | `` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
 | `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |
 | `compact_window` | `0` | where Claude Code compacts; `0` = read from your Claude Code settings and env, default `auto` = 400,000 on 1M models |
