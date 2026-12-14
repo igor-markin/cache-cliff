@@ -1,7 +1,7 @@
 {
- "description": "cli-large-real, on_hint block: no hint. The cache expired, and the handoff is written in this session, so the re-write is paid either way (strict and remind alike)",
+ "description": "cli-large-real: no hint. The cache expired, and the handoff is written in this session, so the re-write is paid either way",
  "source": "real Claude Code transcript (~271k context), redacted with scripts/dev/redact.py transcript",
- "env": {"CACHE_CLIFF_SURFACE": "cli", "CACHE_CLIFF_ON_HINT": "block"},
+ "env": {"CACHE_CLIFF_SURFACE": "cli"},
  "transcript": "cli-large-real.transcript.jsonl",
  "events": [
   {"event": "UserPromptSubmit", "payload": {"session_id": "fixture", "transcript_path": "{TRANSCRIPT}", "hook_event_name": "UserPromptSubmit", "prompt": {"__chars__": 200}}}

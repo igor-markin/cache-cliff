@@ -14,7 +14,7 @@ The plugin uses eight hook events (`hooks/hooks.json`):
 | Hook | What cache-cliff does |
 |---|---|
 | `SessionStart` | Adds the output-diet rule to Claude's context; restarts the count after compact or clear |
-| `UserPromptSubmit` | Break-even hint: remind, or strict (`on_hint`); in Projects, the stats line for the reply (`stats_in_reply`) |
+| `UserPromptSubmit` | Break-even hint (never blocks the prompt); in Projects, the stats line for the reply (`stats_in_reply`) |
 | `PostToolUse` | Counts output; nudges after big output; trims big Bash output (`trim_big_output`); checks handoff and clean-worker files after each write |
 | `Stop` | Prints the stats line (`stats_line`); checks the `/cache-cliff:handoff` reply |
 | `PostCompact` | Restarts the estimate from the compaction summary (`compact_summary`) |
@@ -49,30 +49,26 @@ D     = miss · C
 side(x, n, cold) = Σ k=0…n−1 of ((x + k·D)·r + D·w), with the first step (x + D)·w when cold
 handoff(cold)    = C · (w if cold else r) · input(C) + H · output(C)     the turn that writes the handoff, in this session
 
-on_hint: remind (default): this turn runs in this session either way, so its cost (a cold re-write included)
+The hint: this turn runs in this session either way, so its cost (a cold re-write included)
 is on neither side; both count the N steps after it, and the handoff turn after it reads C warm:
 stay  = side(C, N, warm) · input(C) · price_multiplier / 1e6
 fresh = (handoff(warm) + side(S + H, N, cold) · input(S + H)) · price_multiplier / 1e6
 
-on_hint: strict (the prompt is stopped; the handoff is still written in this session before the fresh one starts):
-stay  = side(C, N, idle > ttl) · input(C) · price_multiplier / 1e6
-fresh = (handoff(idle > ttl) + side(S + H, N, cold) · input(S + H)) · price_multiplier / 1e6
-
 hint  = C ≥ min_context_tokens  and  fresh < stay · (1 − min_saving_pct / 100)
         and  (no earlier hint or C ≥ last + remind_every_tokens)
+
+The stats line's next sums ("what if I start fresh before my next prompt"): the handoff turn is cold or warm:
+stay  = side(C, N, idle > ttl) · input(C) · price_multiplier / 1e6
+fresh = (handoff(idle > ttl) + side(S + H, N, cold) · input(S + H)) · price_multiplier / 1e6
 ```
 
-`idle` is the time since the last model call of the main conversation. With `strict_on: cache_expired` the strict formula is used only when the cache expired, since only then is the prompt stopped. The stats line's `next` sums use the strict formula: they answer "what if I start fresh before my next prompt". An expired cache is re-written on both sides (by this turn, or by the handoff turn), so on its own it no longer makes a fresh session look cheaper.
+`idle` is the time since the last model call of the main conversation. An expired cache is re-written on both sides (by this turn, or by the handoff turn), so on its own it no longer makes a fresh session look cheaper.
 
 - `N` = `steps_ahead`, `H` = `handoff_tokens`.
 - `input(x)` is the input price at the tier for a prompt of `x` tokens.
 - The hint resets when `C < reset_ratio · C_at_last_hint`, which means the context was compacted or cleared.
 
-On a hint, `on_hint` decides what happens:
-- `remind`: show the hint, and the message goes on.
-- `strict`: Claude Code rejects that message once, and resending the same message passes ([UserPromptSubmit decision control](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)).
-
-With `strict_on: cache_expired`, it blocks only when `idle > ttl`.
+On a hint, the hint is shown and the message goes on. The hook never blocks a prompt.
 
 ## Compaction point and window
 
