@@ -454,6 +454,7 @@ def trim_output(ev, st, s, sid):
     if not s.get('trim_big_output') or ev.get('tool_name') != 'Bash' or not isinstance(r, dict): return None
     out, err = r.get('stdout'), r.get('stderr') or ''
     if not isinstance(out, str) or not isinstance(err, str) or r.get('isImage'): return None
+    if r.get('persistedOutputPath'): return None    # Claude Code already saved it whole and shows a short preview
     n = len(out) + len(err)
     if n <= s['big_tool_output_chars']: return None
     d = os.path.expanduser(s.get('output_dir') or os.path.join(STATE_DIR, 'out'))

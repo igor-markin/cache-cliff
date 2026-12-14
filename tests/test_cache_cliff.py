@@ -312,6 +312,14 @@ class ContextAndTrim(unittest.TestCase):
         self.assertIsNone(cc.trim_output(self.bash('short'), {}, s, 's'))
         self.assertIsNone(cc.trim_output(dict(self.bash('x' * 50_000), tool_name='Read'), {}, s, 's'))
 
+    def test_trim_skips_output_claude_code_already_saved(self):
+        # Live run 14.12: above ~30,000 characters Claude Code saves the output itself (persistedOutputPath)
+        # and the hook gets only its capped stdout; saving that copy would be incomplete.
+        s = dict(S, trim_big_output=True, output_dir=tempfile.mkdtemp())
+        ev = self.bash('x' * 30_000)
+        ev['tool_response'].update(persistedOutputPath='/x/tool-results/a.txt', persistedOutputSize=108894)
+        self.assertIsNone(cc.trim_output(ev, {}, s, 's'))
+
     def test_rule_names_worker_and_work_dir(self):
         r = cc.diet_rule(S)
         self.assertIn('cache-cliff:clean-worker', r)
