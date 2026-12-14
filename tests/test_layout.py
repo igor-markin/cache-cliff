@@ -27,3 +27,14 @@ class Layout(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Agents(unittest.TestCase):
+    def test_clean_worker_frontmatter(self):
+        t = open(os.path.join(ROOT, 'agents', 'clean-worker.md')).read()
+        head = t.split('---')[1]
+        fields = dict(l.split(':', 1) for l in head.strip().splitlines())
+        self.assertEqual(fields['name'].strip(), 'clean-worker')
+        self.assertTrue(fields['description'].strip())
+        for banned in ('hooks', 'mcpServers', 'permissionMode'):   # ignored for plugin subagents
+            self.assertNotIn(banned, fields)

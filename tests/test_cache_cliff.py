@@ -260,3 +260,60 @@ class Settings(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ContextAndTrim(unittest.TestCase):
+    def test_window_from_models_overview(self):
+        # https://platform.claude.com/docs/en/about-claude/models/overview, checked 2026-12-14
+        for m in ('claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'):
+            self.assertEqual(cc.window(m, S), 1_000_000)
+        self.assertEqual(cc.window('claude-unknown', S), 0)
+        self.assertEqual(cc.window('claude-unknown', dict(S, context_windows={'claude-unknown': 200_000})), 200_000)
+
+    def test_hint_shows_window_and_cache(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': path}, S, now=now, state={})[0]
+        self.assertIn('35.5% of the 1,000,000-token context window', msg)
+        self.assertIn('Cache warm, 58 of 60 min left.', msg)
+        cold = transcript([(now - 7200 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': cold}, S, now=now, state={})[0]
+        self.assertIn('The cache expired', msg)
+        self.assertNotIn('Cache warm', msg)
+
+    def test_statusline(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        line = cc.statusline({'transcript_path': path, 'context_window': {'context_window_size': 1_000_000}}, S)
+        self.assertTrue(line.startswith('🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $'))
+        self.assertIn('waiting', cc.statusline({}, S))
+
+    def bash(self, out, err=''):
+        return {'tool_name': 'Bash', 'tool_response': {'stdout': out, 'stderr': err, 'interrupted': False, 'isImage': False}}
+
+    def test_trim_off_by_default(self):
+        self.assertIsNone(cc.trim_output(self.bash('x' * 50_000), {}, S, 's'))
+
+    def test_trim_saves_whole_output(self):
+        d = tempfile.mkdtemp()
+        s = dict(S, trim_big_output=True, output_dir=d)
+        out = ''.join(f'line {i}\n' for i in range(5000))
+        r = cc.trim_output(self.bash(out, 'warn'), {}, s, 'sess/../x')
+        self.assertLessEqual(len(r['stdout']), 3000 + 300)
+        self.assertTrue(r['stdout'].startswith('line 0\n') and r['stdout'].endswith('line 4999\n'))
+        self.assertEqual(r['stderr'], 'warn')
+        self.assertFalse(r['isImage'])
+        path = os.path.join(d, 'sessx-1.txt')
+        self.assertIn(f'Full output: {path}', r['stdout'])
+        self.assertEqual(open(path).read(), out + '\n--- stderr ---\nwarn')
+
+    def test_trim_only_bash_and_only_big(self):
+        s = dict(S, trim_big_output=True, output_dir=tempfile.mkdtemp())
+        self.assertIsNone(cc.trim_output(self.bash('short'), {}, s, 's'))
+        self.assertIsNone(cc.trim_output(dict(self.bash('x' * 50_000), tool_name='Read'), {}, s, 's'))
+
+    def test_rule_names_worker_and_work_dir(self):
+        r = cc.diet_rule(S)
+        self.assertIn('cache-cliff:clean-worker', r)
+        self.assertIn('.claude/cache-cliff/work', r)
+        self.assertNotIn('clean-worker', cc.diet_rule(dict(S, work_dir='')))
