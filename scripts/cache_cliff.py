@@ -206,6 +206,15 @@ DEFAULTS = {
                    'write long output to a file and read only what you need with {search}; keep chat replies under '
                    '{long} characters with a file link for the rest.'),
     'trim_keep_chars': 0,       # characters kept at the start and at the end of each stream; 0 = long_output_chars / 2
+    'trim_min_chars': 4000,     # trim a Bash result above this many characters (stdout + stderr); 0 = big_tool_output_chars
+    'trim_skip_commands': ['cat', 'head', 'tail', 'sed', 'nl', 'less', 'more', 'bat'],  # a command whose last part
+                                # starts with one of these reads a file on purpose: its output is never trimmed
+    'trim_signal_lines': 40,    # up to this many middle lines that match trim_signal_pattern stay visible; 0 = none
+    'trim_signal_pattern': (r'error|fail|exception|traceback|panic|fatal|denied|not found|no such|warn|assert|'
+                            r'cannot|can\'t|unable|refused|timed? ?out|exit code|segfault|✗|✘'),
+    'trim_signal_header': '[cache-cliff: lines from the omitted part that look like errors or warnings, by line number:]',
+    'trim_collapse_min': 3,     # a run of at least this many lines that differ only in digits shows as one line
+                                # + "(xN similar lines)"; 0 = off
     'trim_marker': ('[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines '
                     'you need with {search}.]'),
     'stats_parts': ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next', 'agents', 'files'],   # order; drop any you do not want
@@ -1506,8 +1515,49 @@ def diet_nudge(ev, st, s, chars):
     return fmt_nudge(s, ev.get('tool_name'), chars)
 
 
+ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07')
+DIGITS = re.compile(r'\d+')
+
+
+def trim_skipped(cmd, s):
+    """True when the last part of a Bash command reads a file on purpose (cat, sed -n, head ...)."""
+    words = re.split(r'&&|\|\||;|\n', cmd or '')[-1].split('|')[0].split()
+    while words and re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', words[0]): words = words[1:]
+    return bool(words) and os.path.basename(words[0]) in (s.get('trim_skip_commands') or [])
+
+
+def fmt_trimmed(t, keep, s, path):
+    """What Claude sees of one long stream: runs of near-identical lines collapsed, the first and last `keep`
+    characters, and between them the marker plus up to trim_signal_lines error-like lines with their line numbers."""
+    lines = [(i + 1, ln.rsplit('\r', 1)[-1]) for i, ln in enumerate(ANSI.sub('', t).split('\n'))]
+    k = int(s.get('trim_collapse_min') or 0)
+    if k > 1:
+        out, i = [], 0
+        while i < len(lines):
+            j, key = i, DIGITS.sub('#', lines[i][1].strip())
+            while j + 1 < len(lines) and DIGITS.sub('#', lines[j + 1][1].strip()) == key: j += 1
+            n = j - i + 1
+            if n >= k and key: out.append((lines[i][0], f'{lines[i][1]}  (x{n} similar lines, last: {lines[j][1].strip()[:200]})'))
+            else: out.extend(lines[i:j + 1])
+            i = j + 1
+        lines = out
+    c = '\n'.join(x for _, x in lines)
+    if len(c) <= 2 * keep: return c + '\n' + fmt_trim_marker(s, len(t) - len(c), len(t), path)
+    head, tail = c[:keep], c[-keep:]
+    lo, hi = head.count('\n') + 1, len(lines) - tail.count('\n') - 1
+    n_sig = int(s.get('trim_signal_lines') or 0)
+    sig = []
+    if n_sig > 0 and lo < hi:
+        rx = re.compile(s.get('trim_signal_pattern') or '$^', re.I)
+        sig = [f'{n}: {x[:300]}' for n, x in lines[lo:hi] if rx.search(x)]
+        if len(sig) > n_sig: sig = sig[:n_sig // 2] + ['…'] + sig[-(n_sig - n_sig // 2):]
+    mid = fmt_trim_marker(s, len(t) - 2 * keep, len(t), path)
+    if sig: mid += '\n' + s.get('trim_signal_header', '') + '\n' + '\n'.join(sig)
+    return head + '\n' + mid + '\n' + tail
+
+
 def trim_output(ev, st, s, sid):
-    """Bash result above big_tool_output_chars: save it whole to a file and return the shortened output Claude
+    """Bash result above trim_min_chars: save it whole to a file and return the shortened output Claude
     should see instead (PostToolUse updatedToolOutput), or None."""
     r = ev.get('tool_response')
     if not s.get('trim_big_output') or ev.get('tool_name') != 'Bash' or not isinstance(r, dict): return None
@@ -1515,7 +1565,10 @@ def trim_output(ev, st, s, sid):
     if not isinstance(out, str) or not isinstance(err, str) or r.get('isImage'): return None
     if r.get('persistedOutputPath'): return None    # Claude Code already saved it whole and shows a short preview
     n = len(out) + len(err)
-    if n <= s['big_tool_output_chars']: return None
+    if n <= (s.get('trim_min_chars') or s['big_tool_output_chars']): return None
+    if trim_skipped((ev.get('tool_input') or {}).get('command'), s): return None
+    half = max(0, int(s.get('trim_keep_chars') or s['long_output_chars'] // 2))
+    if len(out) <= 2 * half and len(err) <= 2 * half: return None
     d = os.path.expanduser(s.get('output_dir') or os.path.join(state_dir(s), 'out'))
     os.makedirs(d, exist_ok=True)
     st['trimmed'] = st.get('trimmed', 0) + 1
@@ -1523,12 +1576,8 @@ def trim_output(ev, st, s, sid):
     path = os.path.join(d, f'{safe}-{st["trimmed"]}.txt')
     with open(path, 'w', encoding='utf-8') as f:
         f.write(out + ('\n--- stderr ---\n' + err if err else ''))
-    half = max(0, int(s.get('trim_keep_chars') or s['long_output_chars'] // 2))
-
-    def cut(t, keep):
-        if len(t) <= 2 * keep: return t
-        return t[:keep] + '\n' + fmt_trim_marker(s, len(t) - 2 * keep, len(t), path) + '\n' + t[-keep:]
-    return dict(r, stdout=cut(out, half), stderr=cut(err, half))
+    return dict(r, stdout=fmt_trimmed(out, half, s, path) if len(out) > 2 * half else out,
+                stderr=fmt_trimmed(err, half, s, path) if len(err) > 2 * half else err)
 
 
 def call_cost(model, u, s):

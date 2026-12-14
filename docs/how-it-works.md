@@ -136,12 +136,13 @@ The line is the Stop hook's `systemMessage`, "Warning message shown to the user"
 ```text
 rule (SessionStart): answers or output longer than long_output_chars → a file, plus a summary and the path in chat
 nudge (PostToolUse): one tool result > big_tool_output_chars text characters; again only after diet_remind_chars more
-trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > big_tool_output_chars
-       and no persistedOutputPath → save the whole output to output_dir;
-       Claude sees the first and last long_output_chars / 2 characters of each stream, plus the path
+trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > trim_min_chars,
+       no persistedOutputPath, last command part not in trim_skip_commands → save the whole output to output_dir;
+       Claude sees the first and last long_output_chars / 2 characters of each stream, error-like middle
+       lines (trim_signal_lines) with line numbers, similar-line runs collapsed, plus the path
 ```
 
-- Claude Code itself saves Bash output past ~30,000 characters and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)). Trimming covers the range between `big_tool_output_chars` and that limit.
+- Claude Code itself saves Bash output past ~30,000 characters and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)). Trimming covers the range between `trim_min_chars` and that limit.
 - The thresholds are in characters. Characters per token depend on the language; see [evidence.md](evidence.md#languages).
 
 ## Handoff and advice
