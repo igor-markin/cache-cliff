@@ -51,6 +51,8 @@ CONTEXT_WINDOWS = {'claude-fable-5-2': 1_000_000, 'claude-fable-5-1': 1_000_000,
 # Claude Code compacts before the window: on current models with a native 1M window the default `auto` is 400K.
 # Source: https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model (checked 2026-12-14).
 AUTO_COMPACT = {m: 400_000 for m in CONTEXT_WINDOWS}
+PCT_SOURCE = '{pct:g}% override'  # compaction-point source shown in the hint and the stats line
+COMPACT_OUTPUT_RESERVE = 20_000  # window minus this = effective window (measured, see compact_window)
 DISABLED_1M_WINDOW = 200_000   # CLAUDE_CODE_DISABLE_1M_CONTEXT=1: "compact at the 200K boundary" (same page)
 
 # Every default is either documented by Anthropic (doc link), measured from your own session, or your choice.
@@ -173,7 +175,8 @@ DEFAULTS = {
     'trim_keep_chars': 0,       # characters kept at the start and at the end of each stream; 0 = long_output_chars / 2
     'trim_marker': ('[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines '
                     'you need with {search}.]'),
-    'stats_parts': ['context', 'cache', 'turn', 'session', 'subagents', 'next'],   # order; drop any you do not want
+    'stats_parts': ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next'],   # order; drop any you do not want
+    'compacted_label_turns': 3,  # your messages after a compaction that show its time in the stats line; 0 = never
     'stats_separator': ' · ',
     'stats_texts': {             # stats line and status line pieces; set only the keys you change
         'prefix': '🧗 ',
@@ -191,12 +194,14 @@ DEFAULTS = {
         'subagents': 'subagents {n} ({kinds}) {usd}',
         'next': 'next {steps}: {stay} here / {fresh} fresh',
         'price_pending': 'cost after the first reply',
+        'compacted': 'compacted',          # {time} = when, if you want it
         'short_context': '{est}{tokens}K/{compact}K ({pct})',
         'short_estimate': 'Est. ',
         'short_cache_warm': 'cache till {until}',
         'short_cache_expired': 'cache expired',
         'short_next': '{steps} steps {stay} · new {fresh}',
         'short_pending': 'cost after 1st reply',
+        'short_compacted': 'compacted',
         'status_context': '{tokens}',
         'status_compacts': ' / {compact} until compaction ({pct})',
         'status_cache': 'cache {cache}',
@@ -402,7 +407,7 @@ ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired
          'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
          'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
-STATS_PARTS = ['context', 'cache', 'turn', 'session', 'subagents', 'next']
+STATS_PARTS = ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next']
 CONFIG_ERRORS = []      # filled by load_settings_sources; shown at session start and by /cache-cliff:settings
 
 
@@ -597,6 +602,21 @@ def _settings_files(env):
 
 
 def compact_window(model, s, env=os.environ):
+    """The point from _compact_window, lowered by CLAUDE_AUTOCOMPACT_PCT_OVERRIDE ("the percentage (1-100) of the
+    auto-compact window at which auto-compaction triggers", env-vars docs). The percentage is of the window less
+    COMPACT_OUTPUT_RESERVE: measured 2026-12-14 in a Claude Projects thread (get_session autocompact_state):
+    window 500,000 and 80% gave effective_window 480,000 and threshold 384,000."""
+    cw, src = _compact_window(model, s, env)
+    if not cw or src in ('your setting', 'auto-compact off'): return cw, src
+    for e in [env] + [f.get('env') or {} for f in _settings_files(env)]:
+        try: pct = float(str(e.get('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', '')).strip())
+        except ValueError: continue
+        if 1 <= pct < 100: return min(cw, int((cw - COMPACT_OUTPUT_RESERVE) * pct / 100)), PCT_SOURCE.format(pct=pct)
+        break
+    return cw, src
+
+
+def _compact_window(model, s, env=os.environ):
     """(tokens, source) at which Claude Code compacts this session, from what is configured:
     your compact_window setting, CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, then
     modelSettings[model].autoCompactWindow / autoCompactWindow in settings files (local, project, user),
@@ -663,8 +683,7 @@ def stats_in_reply(s, prompt=''):
     person's message gets the line there (its wake has from="human"), so the line is not repeated on every event."""
     v = s.get('stats_in_reply', 'auto')
     on = surface(s) == 'project' if v == 'auto' else v == 'on'
-    if on and isinstance(prompt, str) and '<wake' in prompt and 'from="human"' not in prompt: return False
-    return on
+    return on and human_prompt(prompt)
 
 
 def text(s, key, **kw):
@@ -1228,6 +1247,7 @@ def fmt_stats(s, d):
         if win and win != cw: head += piece(s, 'window', window=f'{win:,}')
     sh = 'short_' if style == 'short' else ''
     parts = {'context': head,
+             'compacted': piece(s, sh + 'compacted', time=d['compacted']) if d.get('compacted') else '',
              'cache': piece(s, sh + 'cache_warm', until=d['until']) if d['warm'] else piece(s, sh + 'cache_expired'),
              'turn': piece(s, 'turn', usd=fmt_money(d['turn'], s)) if d['turn'] is not None else '',
              'session': piece(s, 'session', usd=fmt_money(d['total'], s))
@@ -1410,6 +1430,18 @@ def all_calls(path, sidechains=False):
     return out
 
 
+def compacted_label(s, st):
+    """Time of the last compaction while your first compacted_label_turns messages after it get a stats line
+    (the default label shows no time: the chat already shows when each message was sent)."""
+    at, n = st.get('compacted_at'), st.get('since_compact') or 0
+    return clock(s, at) if at and 0 < n <= int(s.get('compacted_label_turns') or 0) else ''
+
+
+def human_prompt(prompt):
+    """False for a Projects wake that is not a person's message (GitHub event, scheduled check, session report)."""
+    return not (isinstance(prompt, str) and '<wake' in prompt and 'from="human"' not in prompt)
+
+
 def stats_line(ev, s, st, now=None, env=os.environ):
     """One line after each reply: context vs the compaction point and window, cache expiry time, this turn's and
     the session's cost at list prices (subagents included), and the two sums for the next steps."""
@@ -1433,7 +1465,7 @@ def stats_line(ev, s, st, now=None, env=os.environ):
     d = dict(c=c, cw=cw, src=src, win=win, turn=turn, total=total, unpriced=unpriced, runs=len(runs),
              kinds=sorted(kinds.items(), key=lambda x: -x[1]), runs_usd=sum(r[1] for r in runs if r[1] is not None),
              until=clock(s, (last or now) + ttl * 60),
-             warm=(now - (last or now)) / 60 <= ttl, stay=None, fresh=None)
+             warm=(now - (last or now)) / 60 <= ttl, stay=None, fresh=None, compacted=compacted_label(s, st))
     if miss is not None:
         d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                                       rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
@@ -1449,7 +1481,7 @@ def estimated_stats_line(ev, s, st, now, env=os.environ):
     last = st.get('last') or now
     d = dict(c=c, cw=cw, src=src, win=window(model, s), turn=None, total=None, unpriced=0, runs=0, kinds=[], runs_usd=0,
              until=clock(s, last + ttl * 60),
-             warm=(now - last) / 60 <= ttl, est=True, pending=model == 'unknown')
+             warm=(now - last) / 60 <= ttl, est=True, pending=model == 'unknown', compacted=compacted_label(s, st))
     if d['pending']: return fmt_stats(s, d)     # no model named yet (first prompt): no prices rather than wrong ones
     d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                                   rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
@@ -1494,9 +1526,17 @@ def main():
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
         st = load_state(sid)
         now = time.time()
-        if mode in ('start', 'reset'):          # SessionStart: new, resumed, compacted or cleared
-            if ev.get('source') in ('compact', 'clear') or mode == 'reset':
-                st = {'last': now}              # context is small again: restart the count and the hint
+        if mode in ('start', 'reset', 'compacted'):   # SessionStart (new, resumed, compacted, cleared); PostCompact
+            if mode == 'compacted':             # PostCompact: the summary is the new conversation; count it exactly
+                st = {'last': now, 'compacted_at': now, 'model': st.get('model'), 'summary': True}
+                tally(st, measure_size(ev.get('compact_summary'), load_settings()), now)
+                save_state(sid, st)
+                return
+            elif ev.get('source') == 'compact' and st.get('summary') and now - (st.get('compacted_at') or 0) < 600:
+                pass                            # PostCompact already restarted the count with the summary in it
+            elif ev.get('source') in ('compact', 'clear') or mode == 'reset':
+                kept = {'compacted_at': now, 'model': st.get('model')} if ev.get('source') == 'compact' else {}
+                st = {'last': now, **kept}      # context is small again: restart the count and the hint
             save_state(sid, st)
             s = load_settings()
             out = {}
@@ -1585,6 +1625,7 @@ def main():
         st['prev_last'] = st.get('last')
         st['turn_at'] = now                     # this turn's calls are the ones after this moment
         tally(st, measure_size(ev.get('prompt'), s), now)
+        if st.get('compacted_at') and human_prompt(ev.get('prompt')): st['since_compact'] = (st.get('since_compact') or 0) + 1
         ph = prompt_hash(ev.get('prompt'))
         resent = st.pop('blocked_hash', None) == ph     # the message we stopped, sent again: let it through
         msg, line = decide(ev, s, now=now, state=st)

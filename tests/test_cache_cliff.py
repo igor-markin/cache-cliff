@@ -3,8 +3,8 @@ import json, os, re, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 # Run the same inside a Claude Code session (cloud, Projects) as in CI: the plugin reads
-# CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_AUTO_COMPACT_WINDOW and its own options from the environment.
-for _k in [k for k in os.environ if k.startswith(('CACHE_CLIFF_', 'CLAUDE_PLUGIN_OPTION_', 'CLAUDE_CODE_'))]:
+# CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE and its own options from the environment.
+for _k in [k for k in os.environ if k.startswith(('CACHE_CLIFF_', 'CLAUDE_PLUGIN_OPTION_', 'CLAUDE_CODE_', 'CLAUDE_AUTOCOMPACT'))]:
     del os.environ[_k]
 import cache_cliff as cc
 os.chdir(tempfile.mkdtemp())   # files the tests create never land in the repo
@@ -629,7 +629,7 @@ class ConfigSchema(unittest.TestCase):
             '~/.claude/cache-cliff.json: "on_hint" must be one of remind, block (got "stop")',
             '~/.claude/cache-cliff.json: "steps_ahead" must be a number (got "ten")',
             '~/.claude/cache-cliff.json: unknown setting "nope"',
-            '~/.claude/cache-cliff.json: "stats_parts" items must be among context, cache, turn, session, subagents, next',
+            '~/.claude/cache-cliff.json: "stats_parts" items must be among context, compacted, cache, turn, session, subagents, next',
             'env CACHE_CLIFF_MIN_CONTEXT_TOKENS: "min_context_tokens" must be a number (got "abc")'])
         self.assertIn('**Ignored, not valid:**', cc.fmt_settings_report(env))
 
@@ -823,6 +823,60 @@ class StatsInReply(unittest.TestCase):
         self.assertEqual(cc.clock(dict(S, time_zone='Asia/Jerusalem'), 1797247500.0), '13:25')
         self.assertEqual(cc.clock(dict(S, time_zone='UTC'), 1797247500.0), '11:25')
         self.assertEqual(cc.clock(dict(S, time_zone='No/Such'), 1797247500.0), time.strftime('%H:%M', time.localtime(1797247500.0)))
+
+
+class Compaction(unittest.TestCase):
+    """Projects compacted a thread at 384K while the line said 297K/500K (14.12): the percentage override was ignored."""
+    def hook(self, mode, ev, home, env=None):
+        import subprocess
+        e = {k: v for k, v in os.environ.items() if not k.startswith(('CACHE_CLIFF_', 'CLAUDE_PLUGIN_OPTION_', 'CLAUDE_CODE_', 'CLAUDE_AUTOCOMPACT'))}
+        e.update(env or {}, HOME=home)
+        r = subprocess.run([sys.executable, cc.__file__, mode], input=json.dumps(dict(ev, session_id='cmp', transcript_path='')),
+                           capture_output=True, text=True, env=e, cwd=home)
+        return r.stdout
+
+    def state(self, home):
+        with open(os.path.join(home, '.claude', 'cache-cliff', 'cmp.json')) as f: return json.load(f)
+
+    def test_pct_override(self):
+        env = {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '500000', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE': '80'}
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, env), (384000, '80% override'))   # get_session threshold
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, dict(env, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE='100'))[0], 500000)
+        self.assertEqual(cc.compact_window('claude-opus-5-5', S, dict(env, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE='x'))[0], 500000)
+        self.assertEqual(cc.compact_window('claude-opus-5-5', dict(S, compact_window=300000), env), (300000, 'your setting'))
+
+    def test_label_for_three_messages(self):
+        now = 1797244800.0
+        s = dict(S, stats_style='short', time_zone='Asia/Jerusalem')
+        st = {'chars': 22000, 'last': now, 'model': 'claude-opus-5-5', 'compacted_at': 1797247500.0}
+        for n, shown in ((0, False), (1, True), (3, True), (4, False)):
+            line = cc.stats_line({'transcript_path': ''}, s, dict(st, since_compact=n), now=now, env={})
+            self.assertEqual(' · compacted · ' in line, shown, (n, line))
+        self.assertNotIn('compacted', cc.stats_line({'transcript_path': ''}, dict(s, compacted_label_turns=0),
+                                                    dict(st, since_compact=1), now=now, env={}))
+
+    def test_post_compact_counts_the_summary(self):
+        import tempfile
+        home = tempfile.mkdtemp()
+        self.hook('prompt', {'prompt': 'x' * 500000}, home)
+        self.hook('compacted', {'hook_event_name': 'PostCompact', 'trigger': 'auto', 'compact_summary': 'y' * 22000}, home)
+        st = self.state(home)
+        self.assertEqual(st['chars'], 22000)
+        self.assertTrue(st['compacted_at'])
+        self.hook('start', {'hook_event_name': 'SessionStart', 'source': 'compact'}, home)   # must not drop the summary
+        self.assertEqual(self.state(home)['chars'], 22000)
+        self.hook('prompt', {'prompt': '<wake><message from="human">hi</message></wake>'}, home)
+        self.hook('prompt', {'prompt': '<wake reason="external-event"></wake>'}, home)
+        self.assertEqual(self.state(home)['since_compact'], 1)
+
+    def test_session_start_alone_marks_it(self):
+        import tempfile
+        home = tempfile.mkdtemp()
+        self.hook('prompt', {'prompt': 'x' * 500000}, home)
+        self.hook('start', {'hook_event_name': 'SessionStart', 'source': 'compact'}, home)
+        st = self.state(home)
+        self.assertTrue(st['compacted_at'])
+        self.assertNotIn('chars', st)
 
 
 class WorkerModelVerdict(unittest.TestCase):

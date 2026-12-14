@@ -56,7 +56,7 @@ class HookContract(unittest.TestCase):
                     self.assertEqual(p.stderr, '', (event, stdin))
 
     def test_declared_events_and_speed(self):
-        self.assertEqual(set(HOOKS), {'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionStart', 'SubagentStart', 'SubagentStop', 'PreToolUse'})
+        self.assertEqual(set(HOOKS), {'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionStart', 'SubagentStart', 'SubagentStop', 'PreToolUse', 'PostCompact'})
         with tempfile.TemporaryDirectory() as home:
             for event in HOOKS:
                 p, dt = run(event, {'session_id': 'speed', 'hook_event_name': event, 'source': 'startup', 'cwd': home,

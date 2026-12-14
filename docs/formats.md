@@ -96,11 +96,12 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones; after it leave an empty line and then a line with --- (a horizontal rule) (setting stats_in_reply): {line}`. The rule separates turns in the chat.), one line, and Claude ends its reply with it. That line is as of the prompt.
 
 ```text
-{prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
+{prefix}{context}{sep}{compacted}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
 ```
 
 - The parts and their order come from `stats_parts`; a part with no data is left out.
 - `sep` is `stats_separator` (` · `).
+- The compaction point (`{compact}`) honours `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: it is that percentage of the auto-compact window less 20,000 tokens, with the source `80% override`. Measured in a Claude Projects thread on 2026-12-14 with `get_session`: window 500,000 and 80% gave `effective_window` 480,000 and `threshold` 384,000.
 - Pieces are in `stats_texts`:
 
 | Key | Default |
@@ -112,6 +113,7 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 | `compacts_source` | ` ({source})`, left out when the source is the window |
 | `compact_off` | ` · window {compact}, {pct} used (auto-compact off)` |
 | `window` | ` · window {window}`, only when the window differs from the compaction point |
+| `compacted`, `short_compacted` | `compacted`, `compacted` (add `{time}` for when): after a compaction, for your next `compacted_label_turns` (3) messages. The time comes from the `SessionStart` (`source: compact`) or `PostCompact` hook |
 | `cache_warm`, `cache_expired` | `cache warm until {until}`, `cache expired` |
 | `turn`, `session`, `unpriced` | `this turn {usd}`, `session {usd}`, ` (+{n} without a list price)` |
 | `subagents` | `subagents {n} ({kinds}) {usd}`, where kinds are `2 cache-cliff:clean-worker, 1 Explore` (most first) |
