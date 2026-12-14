@@ -148,6 +148,10 @@
       "type": "string",
       "default": "cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones; after it leave an empty line and then a line with --- (a horizontal rule). Put it in a plain text message (post_message in Projects), never in the text of a widget, card or question block: that text is only a preview and the person does not see it (setting stats_in_reply): {line}"
     },
+    "stats_in_reply_update_text": {
+      "type": "string",
+      "default": "cache-cliff: use this updated stats line instead of the earlier one, with the same rules (setting stats_in_reply): {line}"
+    },
     "advice_cli": {
       "type": "string",
       "default": "If the task is long: finish the current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. Short task left? Just finish here."
@@ -293,7 +297,15 @@
     },
     "hint_text": {
       "type": "string",
-      "default": "🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} handoff tokens (Anthropic list prices, {model}). {advice}"
+      "default": "🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} steps{after} (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} handoff tokens{handoff_turn} (Anthropic list prices, {model}). {advice}"
+    },
+    "hint_after_text": {
+      "type": "string",
+      "default": " after this one"
+    },
+    "hint_handoff_turn_text": {
+      "type": "string",
+      "default": ", writing the handoff here included"
     },
     "hint_payoff_text": {
       "type": "string",
@@ -313,7 +325,7 @@
     },
     "hint_share_text": {
       "type": "string",
-      "default": ", {pct} of the {compact} tokens where Claude Code compacts ({source})"
+      "default": ", {pct} of {compact} tokens; Claude Code compacts at or before that point ({source})"
     },
     "hint_measured_text": {
       "type": "string",
@@ -361,7 +373,7 @@
     },
     "worker_bash_text": {
       "type": "string",
-      "default": "cache-cliff: Bash is off for cache-cliff:clean-worker (setting worker_bash). Use Read, Grep, Glob and Write instead."
+      "default": "cache-cliff: Bash is off for cache-cliff:clean-worker (setting worker_bash). Use your other tools instead: Read, Write and Edit, and Grep and Glob where you have them."
     },
     "worker_net_text": {
       "type": "string",
@@ -443,7 +455,9 @@
         "turn",
         "session",
         "subagents",
-        "next"
+        "next",
+        "agents",
+        "files"
       ],
       "items": {
         "type": "string",
@@ -454,7 +468,9 @@
           "turn",
           "session",
           "subagents",
-          "next"
+          "next",
+          "agents",
+          "files"
         ]
       }
     },
@@ -484,6 +500,8 @@
         "session": "session {usd}",
         "unpriced": " (+{n} without a list price)",
         "subagents": "subagents {n} ({kinds}) {usd}",
+        "agents": "agents this turn: {models}",
+        "files": "{n} tool outputs saved to a file this turn",
         "next": "next {steps}: {stay} here / {fresh} fresh",
         "price_pending": "cost after the first reply",
         "compacted": "compacted",
@@ -492,7 +510,9 @@
         "short_cache_warm": "cache till {until}",
         "short_cache_expired": "cache expired",
         "short_cache_ttl": "cache {ttl} min, then cold",
-        "short_cache_from": "cache till {until} or later",
+        "short_cache_from": "cache ≥ {until}",
+        "short_agents": "{models}",
+        "short_files": "{n} {files}",
         "short_next": "{steps} steps {stay} · new {fresh}",
         "short_pending": "cost after 1st reply",
         "short_compacted": "compacted",
@@ -549,6 +569,12 @@
         "subagents": {
           "type": "string"
         },
+        "agents": {
+          "type": "string"
+        },
+        "files": {
+          "type": "string"
+        },
         "next": {
           "type": "string"
         },
@@ -574,6 +600,12 @@
           "type": "string"
         },
         "short_cache_from": {
+          "type": "string"
+        },
+        "short_agents": {
+          "type": "string"
+        },
+        "short_files": {
           "type": "string"
         },
         "short_next": {
