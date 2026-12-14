@@ -29,7 +29,9 @@ class Live(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, 'cc.log')
             env = {'CACHE_CLIFF_LOG_FILE': log, 'CACHE_CLIFF_BIG_TOOL_OUTPUT_CHARS': '1000'}
-            r1 = self.claude('Run `seq 1 3000` with the Bash tool, then reply with the single word: done', env)
+            # The output-diet rule makes Claude redirect long output to a file (seen live 14.12), so ask for no redirect.
+            r1 = self.claude('Run exactly `seq 1 3000` with the Bash tool, no redirect, no pipe. '
+                             'Then reply with the single word: done', env)
             sid = r1['session_id']
             path = os.path.join(STATE, sid + '.json')
             try:
@@ -38,7 +40,8 @@ class Live(unittest.TestCase):
                 self.assertIn('nudged_at_chars', st, 'output-diet nudge did not fire')
 
                 env2 = dict(env, CACHE_CLIFF_FRESH_START_TOKENS='1', CACHE_CLIFF_HANDOFF_TOKENS='0',
-                            CACHE_CLIFF_MIN_CONTEXT_TOKENS='1', CACHE_CLIFF_SURFACE='cli')
+                            CACHE_CLIFF_MIN_CONTEXT_TOKENS='1', CACHE_CLIFF_SURFACE='cli',
+                            CACHE_CLIFF_MISS_RATE_MIN_CALLS='1')   # a two-turn session has few calls
                 self.claude('Reply with the single word: ok', env2, resume=sid)
                 with open(log) as f: lines = f.read().splitlines()
                 self.assertTrue(any('measured' in l and 'hint=1' in l for l in lines), lines[-5:])

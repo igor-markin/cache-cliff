@@ -19,9 +19,9 @@ cache-cliff tells you the moment a fresh session becomes cheaper — in dollars,
 
 Prompt caching makes long sessions feel free. They are not:
 
-- **Every step re-reads the whole context.** A cache hit costs 5% of the input price on Opus and Sonnet. That is small per token and large per 300k tokens.
-- **The cache is never hit 100%.** Across ~25 billion cached tokens in one real project, about **2.1%** of the context was re-written on each step, at **2×** the input price.
-- **The cache expires.** After the TTL (5 minutes or 1 hour), your next prompt re-writes *everything* at 1.25–2×.
+- **Every step re-reads the whole context.** A cache hit costs 5% of the input price on Opus and Sonnet ([pricing](https://platform.claude.com/docs/en/about-claude/pricing)). That is small per token and large per 300k tokens.
+- **The cache is never hit 100%.** In one real project we measured **2.1%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
+- **The cache expires.** After the TTL (5 minutes by default, or 1 hour), your next prompt re-writes *everything* at 1.25× or 2× ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
 
 So past a certain size, the cheapest next step is to write a short handoff and start fresh. Nobody computes that point by hand. cache-cliff does it on every prompt.
 
@@ -47,10 +47,13 @@ That's it. No dependencies, no API keys, no network.
 When staying is more expensive than moving, you get one line, once:
 
 ```text
-🧗 cache-cliff: This session re-reads ~312k tokens per step. The next ~10 steps cost ~$1.14 here
-vs ~$0.38 in a fresh session (list prices, claude-opus-5-5). If the task is long: finish the current
-action, write a short handoff (done / left / key files), then /clear and paste it — or /compact.
+🧗 cache-cliff: Each step re-reads 312,480 tokens (measured from this session, cache miss 2.3%).
+Your next 10 steps (setting steps_ahead) cost $1.19 here vs $0.40 in a fresh session of 31,200 + 4,000
+handoff tokens (Anthropic list prices, claude-opus-5-5). If the task is long: finish the current action,
+write a short handoff (done / left / key files), then /clear and paste it — or /compact.
 ```
+
+Every number in the hint is measured from your session, taken from Anthropic's published prices, or one of your settings. Nothing is rounded or guessed.
 
 After an idle break it also tells you the cache has gone cold, because that turn re-writes the whole context anyway.
 
@@ -60,7 +63,7 @@ After an idle break it also tells you the cache has gone cold, because that turn
 |---|---|---|
 | Claude Code (terminal, IDE) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
 | Claude Desktop (Code) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
-| Claude Projects threads and other hosted sessions without a transcript | estimated: the plugin counts characters of tool output, your prompts and Claude's replies (`chars_per_token`, default 3) | handoff, then continue in a **new thread** — there is no `/compact` there |
+| Claude Projects threads (no transcript) | not measurable, so **no break-even hint by default**. Opt in with `estimate_without_transcript`, your own `chars_per_token` and `fresh_start_tokens`: the hint is then marked ESTIMATE. The output diet works everywhere | handoff, then continue in a **new thread** — there is no `/compact` there |
 
 The surface is detected automatically (`surface: auto`); after an automatic compaction the count restarts. In Projects the hint goes to Claude by default (`show_to: auto`), and Claude passes it on to you in its reply. Hooks run only where Claude Code runs; plain claude.ai chats without Claude Code do not run plugins.
 
@@ -96,12 +99,36 @@ fresh = (S + H) · (w + (N − 1) · step)
 hint when stay > fresh
 ```
 
-Typical break-even with `N = 10` on Opus 5.5:
+Break-even context with `N = 10`, `H = 4,000` and a measured miss of 2.1% on Opus 5.5 (computed by `costs()`; the 1-hour column uses 1h cache writes):
 
-| Fresh session size | Warm cache | After an idle break |
-|---|---|---|
-| 30k tokens (plain CLI) | ~106k | ~35k |
-| 80k tokens (heavy setup) | ~261k | ~85k |
+| Fresh session size | Warm cache, 1h TTL | Warm cache, 5 min TTL | After the cache expired |
+|---|---|---|---|
+| 30,000 tokens | 105,367 | 87,116 | 34,001 |
+| 80,000 tokens | 260,317 | 215,228 | 84,001 |
+
+## Formulas and their settings
+
+Every number is a setting, and every default has one of three sources: **Anthropic docs** (linked), **measured** from your own session's transcript, or **your choice** (what you consider worth acting on).
+
+| What | Formula | Settings | Source |
+|---|---|---|---|
+| Prices per model | input, 5m write, 1h write, cache hit; Haiku 5.5 has a higher tier above 100,000 prompt tokens, each request priced on its own prompt | `prices`, `default_model` | [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) |
+| Regional multiplier | both sums × multiplier (1.1 for US-only inference) | `price_multiplier` (1.0) | [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) |
+| Cache write price | 5m write = 1.25× input, 1h write = 2× input; default TTL 5 min | `cache_ttl_minutes` (0 = 60 if 1h writes are in the transcript, else 5) | [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
+| Cost per warm step | `step = (1 − miss)·r + miss·w` | `miss_rate` (0 = cache writes ÷ (reads + writes) of this session) | measured; **no hint until `miss_rate_min_calls` calls** (your choice, 10) |
+| First step after idle | `first = w` if idle > TTL, else `step` | — | [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
+| Stay | `C · (first + (N − 1)·step)`, priced at the tier for `C` | `steps_ahead` (N) | `C` measured; N your choice |
+| Move | `(S + H) · (w + (N − 1)·step)`, priced at the tier for `S + H` | `fresh_start_tokens` (0 = first call of this session), `handoff_tokens` | `S` measured; H your choice |
+| Image | `⌈w / 28⌉ × ⌈h / 28⌉` visual tokens after Anthropic's resize to the edge and token limits | `image_patch_px` (28), `image_max_edge` (2576), `image_max_visual_tokens` (4784; standard tier: 1568 / 1568) | [Vision](https://platform.claude.com/docs/en/build-with-claude/vision), [reference resize](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading) |
+| Other attachments (PDF, unreadable image header) | not guessed: counted apart and named in the hint | — | — |
+| Attachment detection | file signature (PNG, JPEG, GIF, WebP, PDF) at the start of a base64 string | — | file formats |
+| Context without a transcript | `C = S + chars / chars_per_token + image tokens`, **off by default** | `estimate_without_transcript`, `chars_per_token`, `fresh_start_tokens` | your calibration; Anthropic publishes no fixed characters-per-token ratio |
+| Hint again | after `remind_every_tokens` growth; restart if `C < reset_ratio · last hint` | `remind_every_tokens`, `reset_ratio`, `min_context_tokens` | your choice |
+| Output-diet nudge | one tool result has more than `big_tool_output_chars` text characters, then every `diet_remind_chars`; images never nudge | `big_tool_output_chars`, `diet_remind_chars` | your choice |
+
+Checked against Anthropic's own numbers in `tests/test_cache_cliff.py`: the docs' image table (200×200 → 64, 1920×1080 → 2,691, 3840×2160 → 2,576×1,449 and 4,784 tokens) and the A4 resize example (1075×1520 → 924×1307). One note: the docs' standard-tier table shows 1269×952 for a 2000×1500 image, while their reference code returns 1270×952; the token cost is 1,564 either way, and the plugin follows the code.
+
+Measured on a real session (14.12): a 2940×1714 screenshot reached the model as 2520×1469, exactly what the reference resize gives, and the context grew by 4,974 tokens: 4,770 for the image by the rule plus the tool-result wrapper.
 
 ## Settings
 
@@ -110,26 +137,32 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | Key | Default | What it does |
 |---|---|---|
 | `steps_ahead` | `10` | `N`: steps you expect to keep working |
-| `fresh_start_tokens` | `0` | `S`; `0` measures it from this session |
 | `handoff_tokens` | `4000` | `H` |
-| `miss_rate` | `0` | `0` measures it from this session (fallback `0.021`) |
-| `cache_ttl_minutes` | `0` | `0` detects 5 vs 60 from usage |
+| `fresh_start_tokens` | `0` | `S`; `0` = the first model call of this session. Required for the no-transcript estimate |
+| `miss_rate` | `0` | `0` = measured from this session |
+| `miss_rate_min_calls` | `10` | no hint until the session has this many model calls to measure the miss rate |
+| `cache_ttl_minutes` | `0` | `0` = 60 if 1h cache writes are in the transcript, else 5 (Anthropic's default) |
 | `remind_every_tokens` | `50000` | hint again only after this much growth |
 | `min_context_tokens` | `30000` | stay quiet below this |
+| `reset_ratio` | `0.5` | context below this share of the last hint means it was compacted: hint anew |
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
-| `chars_per_token` | `3.0` | estimate only: lower it (≈2) for Cyrillic- or JSON-heavy sessions |
+| `estimate_without_transcript` | `false` | Projects: estimate `C` from counted characters; the hint says ESTIMATE |
+| `chars_per_token` | `0` | your calibration for the estimate (compare `log_file` with a session that has a transcript) |
 | `output_diet` | `true` | session-start rule and big-output nudge |
 | `long_output_chars` | `3000` | what counts as "long" in the rule |
 | `big_tool_output_chars` | `10000` | nudge after one tool result above this |
 | `diet_remind_chars` | `100000` | nudge again only after this much more tool output |
 | `search_tool` | `the Grep tool (ripgrep) or rg` | what the rule recommends |
 | `diet_ignore_tools` | `[]` | tools never nudged, e.g. `["Read"]`; env: comma-separated |
-| `binary_chars` | `5000` | what an image or other attachment counts as, instead of its base64 length |
 | `diet_rule` | — | your own rule text; `{long}` and `{search}` are filled in |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
-| `log_file` | — | one line per prompt, to calibrate your own numbers |
-| `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` |
+| `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` or tiers `{"id": [[100000, [..]], [null, [..]]]}` |
+| `price_multiplier` | `1.0` | e.g. `1.1` for US-only inference |
+| `image_patch_px` | `28` | Anthropic's visual-token patch |
+| `image_max_edge` | `2576` | high-resolution tier; `1568` for standard-tier models |
+| `image_max_visual_tokens` | `4784` | high-resolution tier; `1568` for standard-tier models |
+| `log_file` | — | one line per prompt with every input of the formula |
 
 ## FAQ
 

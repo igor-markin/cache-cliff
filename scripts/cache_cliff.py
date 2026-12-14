@@ -2,7 +2,7 @@
 """cache-cliff: tells you when your long Claude Code session costs more than starting fresh.
 
 Every turn Claude Code re-reads the whole conversation. The prompt cache makes that cheap, but not free:
-a cache hit still costs 5-10% of input, a part of the context is re-written on every step, and after the
+a cache hit still costs 2.5-10% of input (pricing page), a part of the context is re-written on every step, and after the
 cache TTL expires (5 min or 1 h) the next step re-writes *everything* at 1.25-2x the input price.
 This hook runs on every prompt (UserPromptSubmit), reads the session transcript, and compares:
 
@@ -14,9 +14,10 @@ This hook runs on every prompt (UserPromptSubmit), reads the session transcript,
 When `stay > fresh` it shows one hint (to you, to the model, or both). Pure Python, no dependencies,
 no network, never blocks a prompt. Settings: see DEFAULTS and README.md.
 
-Where there is no usable transcript (Claude Projects threads, some hosted sessions), C is estimated from
-the characters that entered the context, counted by the same script on PostToolUse, Stop and the prompt.
-In Projects there is no /clear or /compact, so the hint says to continue in a new thread instead.
+Where there is no usable transcript (Claude Projects threads), nothing can be measured, so there is no
+break-even hint unless you turn on `estimate_without_transcript` and give your own `chars_per_token` and
+`fresh_start_tokens`; the hint then says ESTIMATE. In Projects there is no /clear or /compact, so the hint
+says to continue in a new thread instead. Images count by Anthropic's documented 28x28 px patch rule.
 
 Output diet (optional, on by default): at session start Claude gets a short rule — long answers and long
 command output go to a file, the chat gets a summary and the path; after a tool returns more than
@@ -27,43 +28,53 @@ reset is an alias of start kept for old hook files.
 """
 import datetime, json, os, sys, time
 
-# Anthropic list prices, USD per million tokens: input, 5m cache write, 1h cache write, cache hit.
-# Source: Anthropic pricing table (checked 2026-12-14). Unknown models fall back to `default_model`.
+# Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
+# Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
+# A model may have tiers by prompt length (input + cache reads + cache writes of one request):
+# [(up_to_tokens, prices), ..., (None, prices)]. Unknown models use `default_model`.
 PRICES = {
-    'claude-fable-5-2':  (8.00, 10.00, 16.00, 0.20),
-    'claude-opus-5-5':   (4.00, 5.00, 8.00, 0.20),
-    'claude-sonnet-5-5': (2.00, 2.50, 4.00, 0.10),
-    'claude-haiku-5-5':  (0.10, 0.125, 0.20, 0.01),
+    'claude-fable-5-2':  [(None, (8.00, 10.00, 16.00, 0.20))],
+    'claude-opus-5-5':   [(None, (4.00, 5.00, 8.00, 0.20))],
+    'claude-sonnet-5-5': [(None, (2.00, 2.50, 4.00, 0.10))],
+    'claude-haiku-5-5':  [(100_000, (0.10, 0.125, 0.20, 0.01)), (None, (0.50, 0.625, 1.00, 0.05))],
 }
 
+# Every default is either documented by Anthropic (doc link), measured from your own session, or your choice.
 DEFAULTS = {
+    # --- Your choices: what "worth moving" and "long" mean to you ---
     'steps_ahead': 10,          # N: how many more steps you expect in this task
-    'fresh_start_tokens': 0,    # S: 0 = measure from this session's first model call
     'handoff_tokens': 4000,     # H: size of the note you carry into the fresh session
-    'miss_rate': 0,             # share of context re-written per warm step; 0 = measure from this session
-    'miss_rate_fallback': 0.021,  # used until the session has enough calls (measured on ~25B cached tokens)
-    'cache_ttl_minutes': 0,     # 0 = detect from usage (1h writes seen -> 60, else 5)
     'remind_every_tokens': 50000,  # hint again only after the context grew this much since the last hint
     'min_context_tokens': 30000,   # never hint below this
+    'reset_ratio': 0.5,         # context fell below this share of the last hint -> it was compacted, hint anew
+    'miss_rate_min_calls': 10,  # measure the miss rate only after this many model calls; no hint before
     'show_to': 'auto',          # 'user' (systemMessage), 'model' (additionalContext), 'both'; auto = both, model in Projects
     'surface': 'auto',          # 'cli' (/clear, /compact) or 'project' (new thread only); auto = detect
-    'chars_per_token': 3.0,     # estimate only (no transcript): characters per token of tool output and messages
-    'default_model': 'claude-opus-5-5',
+    'default_model': 'claude-opus-5-5',  # prices used when the transcript names no known model
     'output_diet': True,        # session-start rule + nudge after big tool output
     'long_output_chars': 3000,  # "long": answers or output above this go to a file, the chat gets a summary + path
-    'big_tool_output_chars': 10000,  # nudge after a single tool result above this
+    'big_tool_output_chars': 10000,  # nudge after a single tool result above this many characters
     'diet_remind_chars': 100000,     # nudge again only after this many more characters came from tools
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
-    'diet_rule': '',
-    'binary_chars': 5000,       # attachment whose pixel size can't be read (PDF, unknown format): counts as this many characters            # replace the whole session-start rule; {long} and {search} are filled in
+    'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
-    'prices': {},               # override or add models: {"model-id": [input, w5m, w1h, hit]}
+    # --- Measured from your session's transcript; set only to override the measurement ---
+    'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
+    'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
+    'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
+    # --- Documented by Anthropic ---
+    'prices': {},               # override or add models: {"id": [input, w5m, w1h, hit]} or tiers [[up_to, [..]], [null, [..]]]
+    'price_multiplier': 1.0,    # 1.1 for US-only inference (inference_geo), see the pricing page; scales both sums
+    'image_patch_px': 28,       # visual token = 28x28 px patch: https://platform.claude.com/docs/en/build-with-claude/vision
+    'image_max_edge': 2576,     # high-resolution tier (Claude 4.7 and later); standard tier: 1568
+    'image_max_visual_tokens': 4784,  # high-resolution tier; standard tier: 1568
+    # --- Estimate where no transcript exists (Claude Projects threads). Off: nothing there is measured ---
+    'estimate_without_transcript': False,  # on: estimate C = S + counted characters / chars_per_token
+    'chars_per_token': 0.0,     # your calibration; Anthropic publishes no fixed ratio. Required for the estimate
 }
 
 STATE_DIR = os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff')
-UNMEASURED_S = {'cli': 30000, 'project': 60000}    # fresh-start context when nothing can be measured
-UNMEASURED_TTL = {'cli': 5, 'project': 60}
 
 
 def surface(s, env=os.environ):
@@ -94,60 +105,127 @@ def save_state(sid, st):
 
 
 BINARY_TYPES = ('image', 'document', 'file', 'pdf', 'audio')
+# File signatures (magic bytes) as they start in base64. A string is an attachment only if it starts with one.
+MAGIC_B64 = {'iVBORw0KGgo': 'png', '/9j/': 'jpeg', 'R0lGODdh': 'gif', 'R0lGODlh': 'gif', 'UklGR': 'webp',
+             'JVBERi0': 'pdf'}
 
 
-def _looks_binary(t):
-    """A long run of base64 with no whitespace is an attachment, not text the model reads as tokens."""
-    if len(t) < 4096: return False
-    sample = t[:2048]
-    return ' ' not in sample and '\n' not in sample and all(c.isalnum() or c in '+/=_-' for c in sample)
+def attachment_kind(t):
+    """'png' / 'jpeg' / 'gif' / 'webp' / 'pdf' if `t` is base64 of such a file (by its signature), else None."""
+    if not isinstance(t, str) or len(t) < 16: return None
+    for head, kind in MAGIC_B64.items():
+        if t.startswith(head):
+            if kind == 'webp':
+                import base64
+                try: raw = base64.b64decode(t[:16])
+                except ValueError: return None
+                if raw[8:12] != b'WEBP': return None
+            return kind
+    return None
 
 
-def image_tokens(b64):
-    """Token cost of a base64 PNG/JPEG/GIF/WebP from its pixel size, per Anthropic's vision docs:
-    tokens ≈ width × height / 750 after downscaling to a long edge of 1568 px and ~1.15 megapixels.
-    None if the format or size can't be read."""
-    import base64, math, struct
+def _looks_binary(t, min_chars=0):
+    return attachment_kind(t) is not None
+
+
+def image_dims(b64):
+    """(width, height) read from the PNG/GIF/WebP/JPEG header, or None."""
+    import base64, struct
     try: raw = base64.b64decode(b64[:87384] + '=' * (-len(b64[:87384]) % 4), validate=False)
     except (ValueError, TypeError): return None
     w = h = None
     if raw[:8] == b'\x89PNG\r\n\x1a\n' and len(raw) >= 24: w, h = struct.unpack('>II', raw[16:24])
     elif raw[:6] in (b'GIF87a', b'GIF89a') and len(raw) >= 10: w, h = struct.unpack('<HH', raw[6:10])
-    elif raw[:4] == b'RIFF' and raw[8:12] == b'WEBP' and raw[12:16] == b'VP8X' and len(raw) >= 30:
-        w = 1 + int.from_bytes(raw[24:27], 'little'); h = 1 + int.from_bytes(raw[27:30], 'little')
+    elif raw[:4] == b'RIFF' and raw[8:12] == b'WEBP' and len(raw) >= 30:
+        f = raw[12:16]
+        if f == b'VP8X': w, h = 1 + int.from_bytes(raw[24:27], 'little'), 1 + int.from_bytes(raw[27:30], 'little')
+        elif f == b'VP8 ' and raw[23:26] == b'\x9d\x01\x2a':
+            w, h = struct.unpack('<HH', raw[26:30]); w, h = w & 0x3FFF, h & 0x3FFF
+        elif f == b'VP8L' and raw[20] == 0x2F:
+            b = int.from_bytes(raw[21:25], 'little'); w, h = (b & 0x3FFF) + 1, ((b >> 14) & 0x3FFF) + 1
     elif raw[:2] == b'\xff\xd8':
         i = 2
         while i + 9 < len(raw):
             if raw[i] != 0xFF: i += 1; continue
             m, n = raw[i + 1], struct.unpack('>H', raw[i + 2:i + 4])[0]
-            if m in (0xC0, 0xC1, 0xC2): h, w = struct.unpack('>HH', raw[i + 5:i + 9]); break
+            if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                h, w = struct.unpack('>HH', raw[i + 5:i + 9]); break
             i += 2 + n
-    if not w or not h: return None
-    k = min(1.0, 1568 / max(w, h), math.sqrt(1_150_000 / (w * h)))
-    return max(1, math.ceil((w * k) * (h * k) / 750))
+    return (w, h) if w and h else None
 
 
-def size(x, binary_chars=5000, chars_per_token=3.0):
-    """Characters that reach the model's context. Images and other attachments count as `binary_chars`
-    (their token cost is fixed-ish), not as the length of their base64."""
-    if x is None: return 0
+def visual_tokens(w, h, s=DEFAULTS):
+    """Anthropic's rule: one visual token per patch, ceil(w/patch) * ceil(h/patch).
+    https://platform.claude.com/docs/en/build-with-claude/vision"""
+    import math
+    p = s.get('image_patch_px') or 28
+    return math.ceil(w / p) * math.ceil(h / p)
+
+
+def resized_size(w, h, s=DEFAULTS):
+    """Anthropic's reference resize: the largest aspect-preserving size within the edge and visual-token limits.
+    https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading"""
+    import math
+    p, edge, cap = s.get('image_patch_px') or 28, s.get('image_max_edge') or 2576, s.get('image_max_visual_tokens') or 4784
+
+    def fits(a, b):
+        return math.ceil(a / p) * p <= edge and math.ceil(b / p) * p <= edge and visual_tokens(a, b, s) <= cap
+
+    if fits(w, h): return w, h
+    if h > w:
+        rh, rw = resized_size(h, w, s)
+        return rw, rh
+    aspect, lo, hi = w / h, 1, w
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if fits(mid, max(round(mid / aspect), 1)): lo = mid
+        else: hi = mid
+    return lo, max(round(lo / aspect), 1)
+
+
+def image_tokens(b64, s=DEFAULTS):
+    """Visual tokens of a base64 image after Anthropic's resize, or None if its size can't be read."""
+    d = image_dims(b64)
+    return visual_tokens(*resized_size(*d, s), s) if d else None
+
+
+def measure_size(x, s=DEFAULTS):
+    """(text characters, image tokens, attachments of unknown size) in a hook payload value.
+    Text is counted in characters as sent; images in visual tokens by Anthropic's rule; other attachments
+    (PDF, unreadable headers) are counted separately and never guessed."""
+    if x is None: return 0, 0, 0
     if isinstance(x, str):
-        if not _looks_binary(x): return len(x)
-        t = image_tokens(x)
-        return int(t * chars_per_token) if t else binary_chars
+        k = attachment_kind(x)
+        if k is None: return len(x), 0, 0
+        t = image_tokens(x, s) if k != 'pdf' else None
+        return (0, t, 0) if t else (0, 0, 1)
     if isinstance(x, dict):
-        blobs = [v for v in x.values() if isinstance(v, str) and _looks_binary(v)]
-        if blobs: return sum(size(b, binary_chars, chars_per_token) for b in blobs)
+        blobs = [v for v in x.values() if attachment_kind(v)]
+        if blobs: return tuple(map(sum, zip(*(measure_size(b, s) for b in blobs))))
         if str(x.get('type', '')).lower() in BINARY_TYPES:
-            inner = [size(v, binary_chars, chars_per_token) for v in x.values() if isinstance(v, (dict, list))]
-            return sum(inner) if inner else binary_chars
-        return sum(len(str(k)) + size(v, binary_chars, chars_per_token) for k, v in x.items())
-    if isinstance(x, (list, tuple)): return sum(size(v, binary_chars, chars_per_token) for v in x)
-    return len(str(x))
+            inner = [measure_size(v, s) for v in x.values() if isinstance(v, (dict, list))]
+            r = tuple(map(sum, zip(*inner))) if inner else (0, 0, 0)
+            return r if any(r) else (0, 0, 1)
+        parts = [measure_size(v, s) for v in x.values()]
+        keys = sum(len(str(k)) for k in x)
+        r = tuple(map(sum, zip(*parts))) if parts else (0, 0, 0)
+        return r[0] + keys, r[1], r[2]
+    if isinstance(x, (list, tuple)):
+        return tuple(map(sum, zip(*(measure_size(v, s) for v in x)))) if x else (0, 0, 0)
+    return len(str(x)), 0, 0
 
 
-def tally(st, chars, now):
+def size(x, s=DEFAULTS):
+    """Text characters only: what the output diet compares with its thresholds."""
+    return measure_size(x, s)[0]
+
+
+def tally(st, m, now):
+    """Add a measure_size() triple (or plain characters) to this session's counters."""
+    chars, img, unsized = m if isinstance(m, tuple) else (m, 0, 0)
     st['chars'] = int(st.get('chars') or 0) + int(chars)
+    if img: st['image_tokens'] = int(st.get('image_tokens') or 0) + int(img)
+    if unsized: st['unsized'] = int(st.get('unsized') or 0) + int(unsized)
     st['last'] = now
 
 
@@ -200,35 +278,50 @@ def ctx(u):
     return (u.get('input_tokens') or 0) + (u.get('cache_read_input_tokens') or 0) + (u.get('cache_creation_input_tokens') or 0)
 
 
-def rates(model, s):
-    p = (s.get('prices') or {}).get(model) or PRICES.get(model) or \
-        (s.get('prices') or {}).get(s['default_model']) or PRICES[s['default_model']]
-    return p
+def _tiers(p):
+    """Accept (in, w5, w1, hit) or [(up_to, (in, w5, w1, hit)), ...] and return the tier list."""
+    if p and isinstance(p[0], (int, float)): return [(None, tuple(p))]
+    return [(None if u is None else int(u), tuple(v)) for u, v in p]
+
+
+def rates(model, s, prompt_tokens=0):
+    """List prices of `model` for one request of `prompt_tokens` (input + cache reads + cache writes)."""
+    own = s.get('prices') or {}
+    p = own.get(model) or PRICES.get(model) or own.get(s['default_model']) or PRICES[s['default_model']]
+    for up_to, v in _tiers(p):
+        if up_to is None or prompt_tokens <= up_to: return v
+    return _tiers(p)[-1][1]
 
 
 def measure(calls, s):
-    """C, S, miss, ttl, model from the transcript calls."""
+    """C, S, miss, ttl, model from the transcript calls; miss is None until there are enough calls."""
     at, model, u = calls[-1]
     c = ctx(u)
-    first = ctx(calls[0][2])
-    S = s['fresh_start_tokens'] or first
+    S = s['fresh_start_tokens'] or ctx(calls[0][2])
     read = sum(x[2].get('cache_read_input_tokens') or 0 for x in calls[1:])
     write = sum(x[2].get('cache_creation_input_tokens') or 0 for x in calls[1:])
-    miss = s['miss_rate'] or (write / (read + write) if len(calls) >= 10 and read + write else s['miss_rate_fallback'])
+    if s['miss_rate']: miss = s['miss_rate']
+    elif len(calls) >= s['miss_rate_min_calls'] and read + write: miss = write / (read + write)
+    else: miss = None
     h1 = any(((x[2].get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0) > 0 for x in calls)
-    ttl = s['cache_ttl_minutes'] or (60 if h1 else 5)
+    ttl = s['cache_ttl_minutes'] or (60 if h1 else 5)   # 5 min is the documented default TTL
     return c, S, miss, ttl, model.split('[')[0]
 
 
-def costs(c, S, H, n, miss, ttl, pause_min, price):
+def _side(c, n, miss, ttl, first_cold, price):
     inp, w5, w1, hit = price
-    w = (w1 if ttl >= 60 else w5) / inp
+    w = (w1 if ttl >= 60 else w5) / inp       # documented: 5m write 1.25x input, 1h write 2x input
     r = hit / inp
     step = (1 - miss) * r + miss * w
-    first = w if pause_min > ttl else step
-    stay = c * (first + (n - 1) * step)
-    fresh = (S + H) * (w + (n - 1) * step)
-    return stay * inp / 1e6, fresh * inp / 1e6     # USD
+    return c * ((w if first_cold else step) + (n - 1) * step) * inp / 1e6
+
+
+def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0):
+    """USD for the next n steps: staying (context c) vs a fresh session (S + H). Each side is priced at the
+    tier for its own prompt length."""
+    stay = _side(c, n, miss, ttl, pause_min > ttl, price)
+    fresh = _side(S + H, n, miss, ttl, True, price_fresh or price)
+    return stay * mult, fresh * mult
 
 
 def advice(where):
@@ -249,28 +342,40 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     if calls:
         c, S, miss, ttl, model = measure(calls, s)
         est = False
-    else:   # no transcript usage: estimate from what this script counted
-        if not st.get('chars'): return None, 'no transcript, nothing counted yet'
-        S = s['fresh_start_tokens'] or UNMEASURED_S[where]
-        c = int(S + st['chars'] / (s['chars_per_token'] or 3.0))
-        miss = s['miss_rate'] or s['miss_rate_fallback']
-        ttl = s['cache_ttl_minutes'] or UNMEASURED_TTL[where]
+        if miss is None:
+            return None, f'{where} measured C={c} waiting for {s["miss_rate_min_calls"]} calls to measure miss (have {len(calls)})'
+    else:   # no transcript: only with your explicit estimate settings
+        if not s.get('estimate_without_transcript'): return None, f'{where} no transcript; estimate off'
+        if not (s.get('chars_per_token') and s.get('fresh_start_tokens')):
+            return None, f'{where} no transcript; estimate needs chars_per_token and fresh_start_tokens'
+        if not st.get('chars') and not st.get('image_tokens'): return None, f'{where} no transcript, nothing counted yet'
+        S = s['fresh_start_tokens']
+        c = int(S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0))
+        miss = s['miss_rate']
+        ttl = s['cache_ttl_minutes'] or 5
         model = s['default_model']
         last, est = st.get('prev_last'), True
     pause = (now - (last or now)) / 60
-    stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s))
+    H = s['handoff_tokens']
+    stay, fresh = costs(c, S, H, s['steps_ahead'], miss, ttl, pause, rates(model, s, c), rates(model, s, S + H),
+                        s.get('price_multiplier') or 1.0)
     hinted = st.get('hinted_c')
-    if hinted is not None and c < hinted * 0.5: hinted = None      # compacted or cleared since
+    if hinted is not None and c < hinted * s['reset_ratio']: hinted = None      # compacted or cleared since
     go = c >= s['min_context_tokens'] and stay > fresh and (hinted is None or c >= hinted + s['remind_every_tokens'])
     line = (f'{where} {"est" if est else "measured"} C={c} S={S} miss={miss:.3f} ttl={ttl} pause={pause:.0f}m '
-            f'model={model} stay=${stay:.2f} fresh=${fresh:.2f} hint={int(go)}')
+            f'model={model} stay=${stay:.4f} fresh=${fresh:.4f} unsized={st.get("unsized", 0)} hint={int(go)}')
     if not go: return None, line
     st['hinted_c'], st['hinted_at'] = c, now
-    cold = f'The cache expired ({int(pause)} min idle), so this turn re-writes it. ' if pause > ttl else ''
-    how = 'estimated, no transcript here' if est else 'measured'
-    msg = (f'🧗 cache-cliff: {cold}This session re-reads ~{c // 1000}k tokens per step ({how}). '
-           f'The next ~{s["steps_ahead"]} steps cost ~${stay:.2f} here vs ~${fresh:.2f} in a fresh session '
-           f'(list prices, {model}). ' + advice(where))
+    cold = f'The cache expired ({int(pause)} min idle, TTL {ttl} min), so this turn re-writes it. ' if pause > ttl else ''
+    if est:
+        how = (f'ESTIMATE from your settings, no transcript here: {S:,} start tokens + counted characters / '
+               f'{s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens')
+        if st.get('unsized'): how += f'; {st["unsized"]} attachment(s) of unknown size not included'
+    else:
+        how = f'measured from this session, cache miss {miss:.1%}'
+    msg = (f'🧗 cache-cliff: {cold}Each step re-reads {c:,} tokens ({how}). '
+           f'Your next {s["steps_ahead"]} steps (setting steps_ahead) cost ${stay:.2f} here vs ${fresh:.2f} '
+           f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where))
     return msg, line
 
 
@@ -293,7 +398,7 @@ def diet_nudge(ev, st, s, chars):
     last = st.get('nudged_at_chars')
     if last is not None and st.get('chars', 0) - last < s['diet_remind_chars']: return None
     st['nudged_at_chars'] = st.get('chars', 0)
-    return (f'cache-cliff: that {ev.get("tool_name") or "tool"} result was ~{chars // 1000}k characters and is now '
+    return (f'cache-cliff: that {ev.get("tool_name") or "tool"} result was {chars:,} characters and is now '
             f're-read on every step. Next time write long output to a file and read only what you need with '
             f'{s["search_tool"]}; keep chat replies under {s["long_output_chars"]} characters with a file link for the rest.')
 
@@ -316,22 +421,22 @@ def main():
             return
         if mode == 'tool':
             s = load_settings()
-            b, cpt = s['binary_chars'], s['chars_per_token'] or 3.0
-            chars = size(ev.get('tool_input'), b, cpt) + size(ev.get('tool_response'), b, cpt)
-            tally(st, chars, now)
-            nudge = diet_nudge(ev, st, s, size(ev.get('tool_response'), b, cpt))
+            m_in, m_out = measure_size(ev.get('tool_input'), s), measure_size(ev.get('tool_response'), s)
+            tally(st, tuple(a + b for a, b in zip(m_in, m_out)), now)
+            nudge = diet_nudge(ev, st, s, m_out[0])   # text only: an image is not output you can write to a file
             save_state(sid, st)
             if nudge:
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
                                                          'additionalContext': nudge}}, ensure_ascii=False))
             return
         if mode == 'stop':
-            tally(st, size(ev.get('last_assistant_message')), now)
+            s = load_settings()
+            tally(st, measure_size(ev.get('last_assistant_message'), s), now)
             save_state(sid, st)
             return
         s = load_settings()
         st['prev_last'] = st.get('last')
-        tally(st, size(ev.get('prompt')), now)
+        tally(st, measure_size(ev.get('prompt'), s), now)
         msg, line = decide(ev, s, now=now, state=st)
         save_state(sid, st)
         if s.get('log_file'):

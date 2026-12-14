@@ -23,6 +23,11 @@ def expand(v):
     if isinstance(v, dict):
         if set(v) == {'__chars__'}: return ('redacted text line\n' * (v['__chars__'] // 19 + 1))[:v['__chars__']]
         if set(v) == {'__binary__'}: return 'iVBORw0KGgo' + 'A' * v['__binary__']
+        if set(v) == {'__png__'}:
+            import base64, struct
+            w, h = v['__png__']
+            head = b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+            return base64.b64encode(head + b'\0' * 300_000).decode()
         return {k: expand(x) for k, x in v.items()}
     if isinstance(v, list): return [expand(x) for x in v]
     return v

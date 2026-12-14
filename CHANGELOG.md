@@ -7,8 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.2.1] — unreleased
 
+Every number in the plugin is now documented by Anthropic, measured from your session, or your own setting. Nothing is rounded or guessed.
+
+### Changed
+- Images count by Anthropic's rule: `⌈w/28⌉ × ⌈h/28⌉` visual tokens after the reference resize to the high-resolution tier limits (2,576 px edge, 4,784 tokens). Settings: `image_patch_px`, `image_max_edge`, `image_max_visual_tokens`.
+- Haiku 5.5 is priced by prompt-length tier (above 100,000 tokens); staying and moving are each priced at their own tier. New `price_multiplier` for regional pricing; `prices` accepts tiers.
+- The cache miss rate is only measured: no hint until the session has `miss_rate_min_calls` model calls. The fixed fallback (`miss_rate_fallback`) is removed.
+- Sessions without a transcript (Claude Projects) get no break-even hint unless you turn on `estimate_without_transcript` with your own `chars_per_token` and `fresh_start_tokens`; that hint is marked ESTIMATE. The invented per-surface fallbacks are removed.
+- Hints and nudges show exact numbers instead of rounded ones.
+- New settings `miss_rate_min_calls` and `reset_ratio`.
+
 ### Fixed
-- Images and other attachments (for example a screenshot opened with Read) were counted by the length of their base64, which raised a false output-diet nudge and inflated the estimate. They now count as `binary_chars` (default 5,000 characters ≈ 1.5k tokens).
+- Images and other attachments (for example a screenshot opened with Read) were counted by the length of their base64, which raised a false output-diet nudge and inflated the estimate. Attachments are now detected by file signature; images count in visual tokens, other attachments (PDF) are counted apart and named, never guessed. Images never trigger the output-diet nudge.
 
 ### Added
 - End-to-end tests that run the hook commands exactly as `hooks/hooks.json` declares them and replay whole sessions from `tests/fixtures/`.

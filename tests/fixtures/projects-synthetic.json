@@ -1,8 +1,11 @@
 {
- "description": "Claude Projects thread without a transcript: big Bash outputs, then auto-compaction",
+ "description": "Claude Projects thread without a transcript: big Bash outputs, then auto-compaction; estimate turned on with the user calibration in env",
  "source": "synthetic, shaped like recorded payloads",
  "env": {
-  "CLAUDE_CODE_ENTRYPOINT": "remote_projects"
+  "CLAUDE_CODE_ENTRYPOINT": "remote_projects",
+  "CACHE_CLIFF_ESTIMATE_WITHOUT_TRANSCRIPT": "1",
+  "CACHE_CLIFF_CHARS_PER_TOKEN": "3",
+  "CACHE_CLIFF_FRESH_START_TOKENS": "60000"
  },
  "transcript": null,
  "events": [
@@ -568,7 +571,7 @@
   "hints": null,
   "rules": 2,
   "contains": [
-   "estimated, no transcript here",
+   "ESTIMATE",
    "new thread",
    "ripgrep"
   ],

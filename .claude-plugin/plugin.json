@@ -97,6 +97,26 @@
       "title": "Search tool to recommend",
       "description": "What the rule tells Claude to use to read only the needed lines.",
       "default": "the Grep tool (ripgrep) or rg"
+    },
+    "estimate_without_transcript": {
+      "type": "boolean",
+      "title": "Estimate without a transcript (Projects)",
+      "description": "Off: no break-even hint where nothing can be measured. On: estimate from counted characters with your chars_per_token and fresh_start_tokens; the hint says ESTIMATE.",
+      "default": false
+    },
+    "chars_per_token": {
+      "type": "number",
+      "title": "Characters per token (your calibration)",
+      "description": "Only for the estimate. Anthropic publishes no fixed ratio; calibrate from log_file in a session with a transcript.",
+      "default": 0,
+      "min": 0
+    },
+    "fresh_start_tokens": {
+      "type": "number",
+      "title": "Fresh session size (tokens)",
+      "description": "0: measured from this session's first model call. Required for the estimate.",
+      "default": 0,
+      "min": 0
     }
   },
   "icon": "./.claude-plugin/icon.png"
