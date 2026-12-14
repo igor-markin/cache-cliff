@@ -5,15 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-14
+
 ### Fixed
 - Projects stats line: before the model is known (first prompt) it shows `cost after the first reply` instead of prices for `default_model` (14.12: $0.25 on the first turn, $0.01 on the next, Haiku). The time is marked ` UTC` when no `time_zone` is set and the system runs in UTC.
 
 ### Added
 - `stats_style` (`auto` = `short` in Projects): `🧗 Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02`.
-
-## [0.2.3] — 2026-12-14
-
-### Added
 - `stats_in_reply` (`auto` = on in Claude Projects): at each prompt Claude gets the stats line and ends its reply with it. Projects does not show the Stop hook's `systemMessage`: measured 2026-12-14, the hook ran (`stop` logged at 11:23:32Z, v0.2.2) and its line was not shown under the reply.
 - `time_zone`: IANA zone for the cache expiry time in the stats line; cloud containers run in UTC.
 
