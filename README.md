@@ -1,4 +1,4 @@
-![cache-cliff: know when starting fresh is cheaper. Best cases from a replay of 1,033 real sessions: up to 70% off the next 10 steps, up to 46% off one session, up to $32.84 saved in one session; per session median 15% off, worst $1.10 more, 21 of 81 sessions cost more](assets/hero.webp)
+![cache-cliff: know when starting fresh is cheaper. Best cases from a replay of 1,033 real sessions: up to 70% off the next 10 steps, up to 49% off one session, up to $32.84 saved in one session; per session median 14% off, worst $1.10 more, 21 of 81 sessions cost more when the work ended before the switch paid off](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
