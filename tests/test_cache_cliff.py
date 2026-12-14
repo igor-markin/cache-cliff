@@ -109,6 +109,36 @@ class Projects(unittest.TestCase):
         self.assertIn('/compact', msg)
 
 
+class OutputDiet(unittest.TestCase):
+    def test_rule_uses_settings(self):
+        r = cc.diet_rule(dict(S, long_output_chars=1500, search_tool='fastgrep'))
+        self.assertIn('1500 characters', r)
+        self.assertIn('fastgrep', r)
+
+    def test_custom_rule(self):
+        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files over {long}.')), 'Files over 3000.')
+
+    def test_nudge_big_output_once_then_rate_limited(self):
+        st = {'chars': 50_000}
+        ev = {'tool_name': 'Bash'}
+        self.assertIsNone(cc.diet_nudge(ev, st, S, 5_000))
+        self.assertIn('~50k', cc.diet_nudge(ev, st, S, 50_000))
+        st['chars'] += 50_000
+        self.assertIsNone(cc.diet_nudge(ev, st, S, 50_000))
+        st['chars'] += 60_000
+        self.assertIsNotNone(cc.diet_nudge(ev, st, S, 50_000))
+
+    def test_nudge_off_and_ignored(self):
+        self.assertIsNone(cc.diet_nudge({'tool_name': 'Bash'}, {}, dict(S, output_diet=False), 99_999))
+        self.assertIsNone(cc.diet_nudge({'tool_name': 'Read'}, {}, dict(S, diet_ignore_tools=['Read']), 99_999))
+
+    def test_bool_and_list_env(self):
+        s = cc.load_settings({'CACHE_CLIFF_OUTPUT_DIET': 'false', 'CACHE_CLIFF_DIET_IGNORE_TOOLS': 'Read, Glob',
+                              'CLAUDE_PROJECT_DIR': '/nonexistent'})
+        self.assertFalse(s['output_diet'])
+        self.assertEqual(s['diet_ignore_tools'], ['Read', 'Glob'])
+
+
 class Settings(unittest.TestCase):
     def test_env_and_plugin_options(self):
         s = cc.load_settings({'CLAUDE_PLUGIN_OPTION_STEPS_AHEAD': '25', 'CACHE_CLIFF_SHOW_TO': 'user',

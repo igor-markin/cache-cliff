@@ -64,6 +64,15 @@ After an idle break it also tells you the cache has gone cold, because that turn
 
 The surface is detected automatically (`surface: auto`); after an automatic compaction the count restarts. In Projects the hint goes to Claude by default (`show_to: auto`), and Claude passes it on to you in its reply. Hooks run only where Claude Code runs; plain claude.ai chats without Claude Code do not run plugins.
 
+## Output diet
+
+Most of a long session is tool output that is re-read on every step. With `output_diet` on (default), cache-cliff:
+
+- adds one rule at session start: answers or output longer than `long_output_chars` (default 3,000) go to a file, and the chat gets a short summary and the path; long command output is read with `search_tool` (default: the Grep tool, which runs on ripgrep, or `rg`);
+- after a single tool result longer than `big_tool_output_chars` (default 10,000) gives Claude a one-line nudge, at most once per `diet_remind_chars` (100,000) of tool output.
+
+Note: Claude's own words cost about the same in a file as in the chat; the saving comes from shorter replies and from big tool output that never enters the context. Hooks cannot shorten the output of built-in tools.
+
 ## How it works
 
 On every prompt (`UserPromptSubmit`) the hook reads your session transcript and measures:
@@ -110,6 +119,13 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
 | `chars_per_token` | `3.0` | estimate only: lower it (≈2) for Cyrillic- or JSON-heavy sessions |
+| `output_diet` | `true` | session-start rule and big-output nudge |
+| `long_output_chars` | `3000` | what counts as "long" in the rule |
+| `big_tool_output_chars` | `10000` | nudge after one tool result above this |
+| `diet_remind_chars` | `100000` | nudge again only after this much more tool output |
+| `search_tool` | `the Grep tool (ripgrep) or rg` | what the rule recommends |
+| `diet_ignore_tools` | `[]` | tools never nudged, e.g. `["Read"]`; env: comma-separated |
+| `diet_rule` | — | your own rule text; `{long}` and `{search}` are filled in |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
 | `log_file` | — | one line per prompt, to calibrate your own numbers |
 | `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` |

@@ -18,7 +18,12 @@ Where there is no usable transcript (Claude Projects threads, some hosted sessio
 the characters that entered the context, counted by the same script on PostToolUse, Stop and the prompt.
 In Projects there is no /clear or /compact, so the hint says to continue in a new thread instead.
 
-Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), reset (SessionStart).
+Output diet (optional, on by default): at session start Claude gets a short rule — long answers and long
+command output go to a file, the chat gets a summary and the path; after a tool returns more than
+`big_tool_output_chars`, Claude gets a one-line nudge. All thresholds and texts are settings.
+
+Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart);
+reset is an alias of start kept for old hook files.
 """
 import datetime, json, os, sys, time
 
@@ -44,6 +49,13 @@ DEFAULTS = {
     'surface': 'auto',          # 'cli' (/clear, /compact) or 'project' (new thread only); auto = detect
     'chars_per_token': 3.0,     # estimate only (no transcript): characters per token of tool output and messages
     'default_model': 'claude-opus-5-5',
+    'output_diet': True,        # session-start rule + nudge after big tool output
+    'long_output_chars': 3000,  # "long": answers or output above this go to a file, the chat gets a summary + path
+    'big_tool_output_chars': 10000,  # nudge after a single tool result above this
+    'diet_remind_chars': 100000,     # nudge again only after this many more characters came from tools
+    'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
+    'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
+    'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     'prices': {},               # override or add models: {"model-id": [input, w5m, w1h, hit]}
 }
@@ -99,9 +111,13 @@ def load_settings(env=os.environ):
         except (OSError, ValueError): pass
     for k, v in DEFAULTS.items():   # plugin options (/config) win over files; CACHE_CLIFF_* env wins over all
         e = env.get('CACHE_CLIFF_' + k.upper()) or env.get('CLAUDE_PLUGIN_OPTION_' + k.upper())
-        if e not in (None, '') and not isinstance(v, dict):
-            try: s[k] = type(v)(float(e)) if isinstance(v, (int, float)) else e
-            except ValueError: pass
+        if e in (None, '') or isinstance(v, dict): continue
+        try:
+            if isinstance(v, bool): s[k] = e.strip().lower() in ('1', 'true', 'yes', 'on')
+            elif isinstance(v, (int, float)): s[k] = type(v)(float(e))
+            elif isinstance(v, list): s[k] = [x.strip() for x in e.split(',') if x.strip()]
+            else: s[k] = e
+        except ValueError: pass
     return s
 
 
@@ -209,6 +225,30 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     return msg, line
 
 
+DIET_RULE = ('Keep this session cheap: every token in the context is re-read on every step. When an answer or a '
+             'command output would be longer than {long} characters, write it to a file and put only a short summary '
+             'and the file path in the chat. For long command output, redirect it to a file and read only the lines '
+             'you need with {search}. Read a document in full only when its exact content matters.')
+
+
+def diet_rule(s):
+    t = s.get('diet_rule') or DIET_RULE
+    try: return t.format(long=s['long_output_chars'], search=s['search_tool'])
+    except (KeyError, IndexError, ValueError): return t
+
+
+def diet_nudge(ev, st, s, chars):
+    """One-line nudge after a big tool result, rate-limited by diet_remind_chars."""
+    if not s.get('output_diet') or ev.get('tool_name') in (s.get('diet_ignore_tools') or []): return None
+    if chars < s['big_tool_output_chars']: return None
+    last = st.get('nudged_at_chars')
+    if last is not None and st.get('chars', 0) - last < s['diet_remind_chars']: return None
+    st['nudged_at_chars'] = st.get('chars', 0)
+    return (f'cache-cliff: that {ev.get("tool_name") or "tool"} result was ~{chars // 1000}k characters and is now '
+            f're-read on every step. Next time write long output to a file and read only what you need with '
+            f'{s["search_tool"]}; keep chat replies under {s["long_output_chars"]} characters with a file link for the rest.')
+
+
 def main():
     try:
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
@@ -216,12 +256,23 @@ def main():
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
         st = load_state(sid)
         now = time.time()
-        if mode == 'reset':                     # SessionStart after /compact or /clear: context is small again
-            save_state(sid, {'last': now})
+        if mode in ('start', 'reset'):          # SessionStart: new, resumed, compacted or cleared
+            if ev.get('source') in ('compact', 'clear') or mode == 'reset':
+                st = {'last': now}              # context is small again: restart the count and the hint
+            save_state(sid, st)
+            s = load_settings()
+            if s.get('output_diet'):
+                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart',
+                                                         'additionalContext': diet_rule(s)}}, ensure_ascii=False))
             return
         if mode == 'tool':
-            tally(st, size(ev.get('tool_input')) + size(ev.get('tool_response')), now)
+            chars = size(ev.get('tool_input')) + size(ev.get('tool_response'))
+            tally(st, chars, now)
+            nudge = diet_nudge(ev, st, load_settings(), size(ev.get('tool_response')))
             save_state(sid, st)
+            if nudge:
+                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
+                                                         'additionalContext': nudge}}, ensure_ascii=False))
             return
         if mode == 'stop':
             tally(st, size(ev.get('last_assistant_message')), now)
