@@ -6,7 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
-- The stats line added to the reply (`stats_in_reply`, Claude Projects) showed "cache till 14:40" and the warm price, but it is made at the prompt and read after the reply, minutes later (14.12: made at 14:35, read at 14:47). It now shows the TTL ("cache 5 min, then cold", new `stats_texts` keys `short_cache_ttl` and `cache_ttl`), and with a 5-minute TTL it prices the next steps with a cold first step. The Stop hook line in the terminal still shows the clock time.
+- Without a transcript (Claude Projects) the cache TTL was assumed to be 5 minutes, the API default. Claude Code requests the 1-hour TTL for the main conversation on a Claude subscription within plan usage ([prompt caching](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)), and Projects threads run on the person's subscription, so the estimate now uses 60 minutes. With an API key or usage credits, set `cache_ttl_minutes: 5`. Not measured in Projects: no transcript there shows the cache writes.
+- The stats line added to the reply (`stats_in_reply`, Claude Projects) showed "cache till 14:40" and the warm price, but it is made at the prompt and read after the reply, minutes later (14.12: made at 14:35, read at 14:47). With a 1-hour TTL it now shows the earliest expiry, "cache till 16:02 or later" (prompt time + TTL; each call in the reply renews the cache; keys `short_cache_from`, `cache_from`). With a 5-minute TTL it shows "cache 5 min, then cold" (keys `short_cache_ttl`, `cache_ttl`) and prices the next steps with a cold first step. The Stop hook line in the terminal still shows the clock time.
 - The hint said "pays off after 1 steps"; `hint_payoff_text` now has `{steps}` (step or steps).
 
 ## [0.2.5] — 2026-12-14

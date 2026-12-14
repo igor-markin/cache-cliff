@@ -463,6 +463,7 @@
         "cache_warm": "cache warm until {until}",
         "cache_expired": "cache expired",
         "cache_ttl": "cache lives {ttl} min, then re-written",
+        "cache_from": "cache warm until {until} or later",
         "turn": "this turn {usd}",
         "session": "session {usd}",
         "unpriced": " (+{n} without a list price)",
@@ -475,6 +476,7 @@
         "short_cache_warm": "cache till {until}",
         "short_cache_expired": "cache expired",
         "short_cache_ttl": "cache {ttl} min, then cold",
+        "short_cache_from": "cache till {until} or later",
         "short_next": "{steps} steps {stay} · new {fresh}",
         "short_pending": "cost after 1st reply",
         "short_compacted": "compacted",
@@ -516,6 +518,9 @@
         "cache_ttl": {
           "type": "string"
         },
+        "cache_from": {
+          "type": "string"
+        },
         "turn": {
           "type": "string"
         },
@@ -550,6 +555,9 @@
           "type": "string"
         },
         "short_cache_ttl": {
+          "type": "string"
+        },
+        "short_cache_from": {
           "type": "string"
         },
         "short_next": {
