@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-14
+
 ### Added
 - Stats line shows `compacted` for your first `compacted_label_turns` (default 3) messages after a compaction.
 - `PostCompact` hook: after a compaction the estimate (Claude Projects) counts the real summary text instead of starting from the generic `estimate_start_tokens` alone.
@@ -103,7 +105,8 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.4
 [0.2.3]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.3
 [0.2.2]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.2
 [0.2.1]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.1
