@@ -183,7 +183,7 @@ miss  = miss_rate or estimate_miss_rate
 The hint tells Claude after how many steps a fresh session pays off, so it can compare that with the work left. Same model as the 10-step sums (`_side`, `costs` in `scripts/cache_cliff.py`). All prices are relative to the input price of the model:
 
 - `C`: context now; `F = S + H`: fresh-session start plus handoff tokens.
-- `w`: cache write, 1.25 (5-minute TTL) or 2 (1-hour TTL); `r`: cache read, 0.1 ([prompt caching pricing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
+- `w`: cache write, 1.25 (5-minute TTL) or 2 (1-hour TTL); `r`: cache read: 0.05 on Opus 5.5 and Sonnet 5.5, 0.025 on Fable 5.2 and 5.1, 0.1 on Haiku 5.5 ([prompt caching pricing](https://platform.claude.com/docs/en/about-claude/pricing#prompt-caching); `PRICES` in `scripts/cache_cliff.py`).
 - `m`: cache miss share per step (measured, or `estimate_miss_rate`); `k = (1 − m)·r + m·w`: one warm step per token.
 
 Cost of `n` steps:
@@ -196,6 +196,6 @@ Cost of `n` steps:
 
 With a warm cache the fresh session is cheaper once `n > F·(w − k) / (k·(C − F))`. With an expired cache it is cheaper from the first step whenever `C > F`. The plugin finds the smallest such `n` by stepping through `n = 1…100` with the same `costs()` it prints, so long-context price tiers on either side are included; past 100 the hint leaves the count out.
 
-Example (round numbers, not a real session): `C` = 283K, `F` = 85K, 1-hour TTL (`w` = 2), `m` = 2% → `k` = 0.138, so `n > 85·1.862 / (0.138·198)` ≈ 5.8: a fresh session pays off from step 6.
+Example (round numbers, not a real session, Opus 5.5): `C` = 283K, `F` = 85K, 1-hour TTL (`w` = 2), `r` = 0.05, `m` = 2% → `k` = 0.089, so `n > 85·1.911 / (0.089·198)` ≈ 9.2: a fresh session pays off from step 10 (`payoff_steps()` gives 10 for these inputs).
 
 Not included, on purpose and on both sides: context growth during those steps, model output (the same either way), and what a handoff loses.

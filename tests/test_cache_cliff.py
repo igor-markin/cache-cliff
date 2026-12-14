@@ -809,10 +809,12 @@ class StatsWithoutTranscript(unittest.TestCase):
         self.assertRegex(line, r' · cache till \d\d:\d\d( UTC)? or later · ')
         self.assertEqual(line.split(' · ', 2)[2], warm.split(' · ', 2)[2])
 
-    def test_payoff_after_one_step_is_singular(self):
+    def test_payoff_after_one_step_has_its_own_text(self):
         args = dict(where='project', est=False, c=283000, S=81000, H=4000, miss=0.02, ttl=5, pause=0, model='claude-opus-5-5',
                     stay=1.0, fresh=0.5, cw=0, src='window')
-        self.assertIn('pays off after 1 step;', cc.fmt_hint(S, payoff=1, **args))
+        one = cc.fmt_hint(S, payoff=1, **args)
+        self.assertIn('A fresh session is cheaper from the next step.', one)
+        self.assertNotIn('pays off after', one)
         self.assertIn('pays off after 3 steps;', cc.fmt_hint(S, payoff=3, **args))
 
     def test_off_or_nothing_counted(self):

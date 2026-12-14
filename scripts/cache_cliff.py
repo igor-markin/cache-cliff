@@ -79,8 +79,8 @@ DEFAULTS = {
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
     'trim_big_output': True,    # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
                                 # its first and last long_output_chars/2 characters and the file path
-    'output_dir': '',
-    'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
+    'output_dir': '',           # where trimmed output is saved; '' = <state_dir>/out
+    'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
     'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
     'stats_in_reply': 'auto',   # 'on': also hand Claude the stats line at each prompt to end its reply with (for surfaces
@@ -143,6 +143,7 @@ DEFAULTS = {
                   'steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} '
                   'handoff tokens (Anthropic list prices, {model}). {advice}'),
     'hint_payoff_text': 'A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. ',
+    'hint_payoff_now_text': 'A fresh session is cheaper from the next step. ',  # when it pays off after 1 step
     'hint_cold_text': 'The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. ',
     'hint_warm_text': ' Cache {cache}.',
     'hint_share_text': ', {pct} of the {compact} tokens where Claude Code compacts ({source})',
@@ -1240,7 +1241,7 @@ def fmt_hint(s, where, est, c, S, H, miss, ttl, pause, model, stay, fresh, cw, s
         how = text(s, 'hint_measured_text', miss=f'{miss:.1%}')
     msg = text(s, 'hint_text', cold=cold, tokens=f'{c:,}', how=how, share=share, warm=warm, steps=s['steps_ahead'],
                stay=f'${stay:.2f}', fresh=f'${fresh:.2f}', start=f'{S:,}', handoff=f'{H:,}', model=model,
-               advice=(text(s, 'hint_payoff_text', n=payoff, steps='step' if payoff == 1 else 'steps') if payoff else '') + advice(where, s))
+               advice=(text(s, 'hint_payoff_now_text') if payoff == 1 else text(s, 'hint_payoff_text', n=payoff, steps='steps') if payoff else '') + advice(where, s))
     return checked(s, 'hint', msg, 'hint_text')
 
 
