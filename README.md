@@ -54,6 +54,8 @@ The hint also shows how much of the model's context window the session uses and 
 
 **After every reply** you get one line (setting `stats_line`, on by default):
 
+> Shown in the Claude Code CLI. As of 2026-12-14 it is not visible in claude.ai project threads ([evidence](docs/evidence.md#stats-line)).
+
 ```text
 🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $0.21 · next 10: $0.76 here / $1.37 fresh
 ```
@@ -254,7 +256,7 @@ Texts. Each is a template; `{name}` fields are filled in, and a text with an unk
 | `trim_marker` | the line put where Bash output was cut |
 | `handoff_latest_text` | the part of the handoff instruction about the latest copy |
 | `worker_start_text` | what the clean-worker is told when it starts |
-| `invalid_file_text`, `invalid_reply_text`, `gave_up_text` | what Claude is told when a handoff, a result file or a reply does not match its format, and what you are told after `validate_retries` |
+| `invalid_file_text`, `invalid_reply_text`, `invalid_handoff_reply_text`, `gave_up_text` | what Claude is told when a handoff, a result file, a clean-worker reply or a handoff reply does not match its format, and what you are told after `validate_retries` |
 | `format_error_text` | shown instead of any output that is malformed (for example your own text with a broken field) |
 | `config_error_text` | shown at session start when a setting is not valid |
 

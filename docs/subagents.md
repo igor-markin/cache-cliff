@@ -73,4 +73,4 @@ Turning them off:
 | What reaches the main context | the whole final report (SA: "final report only") | `File: <path>` plus at most 5 lines and 600 characters, checked by cache-cliff at SubagentStop ([formats](formats.md#clean-worker-reply)) |
 | Plugin hooks inside it | yes: "Hooks from settings files, managed policy settings, and plugins also run inside subagents" ([hooks](https://code.claude.com/docs/en/hooks)) | yes, the same |
 
-**Not verified live:** that a running clean-worker gets no git status snapshot, and how many tokens its system prompt takes.
+**Seen live (14.12, Haiku 5.5):** a running clean-worker still gets the git status snapshot and the MCP server instructions; `omitClaudeMd` does not remove them ([evidence](evidence.md#clean-worker-through-subagenthandback-2026-12-14-1240-israel-time)). **Not verified:** how many tokens its system prompt takes.

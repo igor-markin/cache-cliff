@@ -93,7 +93,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 
 ## Stats line
 
-One line after each reply, shown only to you (`systemMessage` of the Stop hook).
+One line after each reply, shown only to you (`systemMessage` of the Stop hook). Shown in the Claude Code CLI; as of 2026-12-14 it is not visible in claude.ai project threads ([evidence](evidence.md#stats-line)).
 
 ```text
 {prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
@@ -170,6 +170,10 @@ Claude fills in the sections. After every Write or Edit of a file whose frontmat
 If the file is not valid, Claude gets `invalid_file_text`, which lists every problem, and fixes the file. After `validate_retries` attempts, you get `gave_up_text`. Once the file is valid, the plugin copies it to `handoff_latest` (`handoff-latest.md`).
 
 A full valid example: [handoff-example.md](handoff-example.md).
+
+## Handoff reply
+
+After `/cache-cliff:handoff`, Claude's reply must be at most two lines: line 1 is exactly the path of the new handoff file (backticks allowed), line 2 the Next step line. The Stop hook checks it with `check_handoff_reply`. If it is not valid, Claude is kept going with `invalid_handoff_reply_text` (Stop `decision: block`). After `validate_retries` attempts, you get `gave_up_text`.
 
 ## clean-worker result file
 

@@ -31,6 +31,22 @@ The setting uses PostToolUse `updatedToolOutput`, which "Replaces the tool's out
 - **Cost:** included in the $0.0141 above.
 - `omitClaudeMd: true` was added after this run. Its effect is **not verified**.
 
+## Live check: clean-worker and handoff (2026-12-14, 12:38 Israel time)
+
+- **Runs:** two `claude -p` calls in an empty folder, `--plugin-dir` this checkout, `--model claude-haiku-5-5`, `--strict-mcp-config`, the installed plugin disabled per run with `--settings '{"enabledPlugins":{"cache-cliff@cache-cliff":false}}'`, `--max-budget-usd 0.03` each. Run 1: "use cache-cliff:clean-worker once" on a 3-line file. Run 2: `/cache-cliff:handoff` with `--resume` of the same session.
+- **Cost:** $0.00648 + $0.01249 = **$0.0190** (`total_cost_usd` of each run).
+- **clean-worker: passed.** The reply was `File: <path>` plus 3 lines; `check_reply` and `validate_doc` found no problems.
+- **handoff: passed.** A new `handoff-2026-12-14-1238-2d0ac79e.md` and `handoff-latest.md` were written, byte-identical; `validate_doc` found no problems.
+- **Finding 1:** the handoff reply was not a bare path. Line 1 was `/Users/…/cache-cliff/... no: the file is at <path>`. Nothing checked the reply. Fixed: `check_handoff_reply` at Stop (see [formats](formats.md#handoff-reply)).
+- **Finding 2:** the log's first entry of run 2 said `est … model=claude-opus-5-5`. Measured cause: at the resumed session's first UserPromptSubmit the transcript had no assistant calls yet, so `decide` took the no-transcript branch, which used `default_model`. SessionStart and UserPromptSubmit payloads carry no `model` (the 14.12 recordings); PostToolUse and Stop do. Fixed: the model from those payloads is kept in the session state; without one the log says `model=unknown`.
+
+## clean-worker through SubagentHandback (2026-12-14, 12:40 Israel time)
+
+Source: the session that ran it (session `33add8e2`), as reported to this one; not re-measured here.
+- clean-worker on Haiku 5.5 passed; cost $0.0113.
+- The report came through the `SubagentHandback` tool (its `message` input), so `last_assistant_message` was empty at SubagentStop. The reply is now checked at PreToolUse of `SubagentHandback`.
+- The clean-worker context still had the git status snapshot and the MCP server instructions (including the user's own MCP servers).
+
 ## Blocking (`on_hint: block`)
 
 The setting uses the documented `UserPromptSubmit` decision:
@@ -64,7 +80,8 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 
 - It is the Stop hook's `systemMessage`: "Warning message shown to the user" ([hooks](https://code.claude.com/docs/en/hooks#json-output)).
 - It was computed offline on a real transcript. Seen in a live interactive session: **not verified**. `claude -p` does not print it.
-- Shown in cloud sessions or project threads: **not verified**.
+- Shown in cloud sessions: **not verified**.
+- **2026-12-14, claude.ai Projects thread (Claude desktop app, macOS):** the Stop-hook stats line (`systemMessage`) is **not visible** to the user under the assistant reply. Source: Igor's screenshot and answer in the project thread, 12:39 Israel time. Cause **not verified**: the Projects UI may not render `systemMessage`, or the Stop hook may not fire in the cloud session.
 
 ## Compaction point
 
