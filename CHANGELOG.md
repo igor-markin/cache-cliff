@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - `scripts/dev/trim_replay.py`: offline replay of the shipped trim over transcripts.
+- `/cache-cliff:gain [days]`: what trimming saved, what cache-cliff's own texts cost, and the net sum ("cache-cliff paid off by $X"), optionally also in `local_currency` at `local_per_usd`. Each trim and each text the model reads is one row in `<state_dir>/ledger.sqlite` (stdlib `sqlite3`, about 0.5 ms a row; setting `ledger`); dollars are weighted by the later model calls in the transcript when the report runs.
+- `scripts/dev/memory_replay.py`: offline measurement of repeated tool output, reads of saved trimmed output and re-reads after compaction. On 1,095 sessions ($5,424 of calls): replacing a repeated result with "same as output #N" would have saved $3.16 ($0.30 of it Bash), and the model went back to a saved trimmed output 3 times, so neither output dedup nor a full-text index over saved output was added.
 
 ## [0.2.9] — 2026-12-14
 

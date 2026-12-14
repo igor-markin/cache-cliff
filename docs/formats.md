@@ -41,6 +41,7 @@ cache-cliff: the stats line was not shown because it is malformed: it has the un
 | [clean-worker reply](#clean-worker-reply) | the agent | `worker_reply_max_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `check_reply` at PreToolUse of `SubagentHandback`, else at SubagentStop |
 | [Settings report](#settings-report) | `fmt_settings_report` | — | `Golden.test_settings_report_header_and_rows`, `HookOutput.test_command_modes_print_valid_text` | `checked` (templates may be shown) | — |
 | [Handoff instruction](#handoff-file) | `handoff_prompt` | `handoff_prompt`, `handoff_latest_text` | `Handoff.*`, `HookOutput.test_command_modes_print_valid_text` | `checked` | — |
+| [Gain report](#gain-report) | `fmt_gain` | `gain_texts`, `local_currency`, `local_per_usd`, `money_small_below` | `Ledger.*` | `checked` | — |
 | [Hook JSON output](#hook-json-output) | `emit` | — (fixed by Claude Code) | `HookOutput.*` | `hook_output_problems` | — |
 | [Settings file](#settings-file-cache-cliffjson) | you | — | `ConfigSchema.*` | — | `config_problems` on every load |
 | [Log file line](#log-file-line) | `fmt_log`, `fmt_log_line` | — (fixed, machine-readable) | `Golden.test_log_line` | — | — |
@@ -225,6 +226,20 @@ If the reply is not valid, the agent is kept running with `invalid_reply_text` (
 - a table `| Setting | Value | Source |` with one row per setting, in the order of `DEFAULTS`, with values as JSON cut to 80 characters;
 - then, if any, `**Ignored, not valid:**` and one line per problem.
 
+## Gain report
+
+`/cache-cliff:gain [days]` runs `cache_cliff.py gain [days]` and sums the [ledger](#ledger):
+
+```text
+cache-cliff gain since 2026-12-15, 12 sessions (list prices, cache write + reads until compaction):
+- trimmed 31 Bash outputs, 412,880 characters kept out of the context: saved $9.41
+- its own texts (rule, hints, stats lines): 640 texts, 98,200 characters: cost $1.12
+cache-cliff paid off by $8.29 (≈ ₪27.52)
+Not counted: moving to a fresh session after a hint, and the re-reads a trim may cause.
+```
+
+A row's dollars = characters / `chars_per_token` × (5-minute cache write + cache read × the main-chain model calls after it, up to the next compaction), at the list prices of the model of those calls. The calls are counted from the session's transcript when the report runs; a session without a transcript counts the write only and gets one more line.
+
 ## Settings file (`cache-cliff.json`)
 
 - A JSON object; see [schemas/cache-cliff.schema.json](../schemas/cache-cliff.schema.json).
@@ -255,6 +270,10 @@ Skipped prompts:
 - `<surface> no transcript; estimate off`;
 - `<surface> no transcript; estimate needs chars_per_token`;
 - `<surface> no transcript, nothing counted yet`.
+
+## Ledger
+
+With `ledger` on, `<state_dir>/ledger.sqlite` has one table, `events (ts REAL, sid TEXT, transcript TEXT, kind TEXT, chars INTEGER)`: `kind` is `trim` (characters a trim kept out of the context) or `added` (characters of a hook output the model reads: `additionalContext`, `permissionDecisionReason`, a block `reason`). A failed write is skipped silently. Delete the file to start over.
 
 ## State file
 

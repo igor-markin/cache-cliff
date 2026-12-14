@@ -29,7 +29,7 @@ Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (S
 compacted (PostCompact), worker-start (SubagentStart), worker-stop (SubagentStop), agent, worker-bash and handback
 (PreToolUse), statusline, settings, schema, handoff-prompt; reset is an alias of start kept for old hook files.
 """
-import datetime, glob, json, os, re, shlex, sys, time
+import bisect, datetime, glob, json, os, re, shlex, sqlite3, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -262,6 +262,20 @@ DEFAULTS = {
     'time_format': '%H:%M',     # cache expiry time in the stats line
     'time_zone': '',            # IANA zone for that time, e.g. "Asia/Jerusalem"; '' = the system's local time
     'money_small_below': 0.01,  # sums below this show 4 decimals instead of 2
+    'ledger': True,             # record trims and cache-cliff's own texts in <state_dir>/ledger.sqlite for /cache-cliff:gain
+    'local_currency': '',       # /cache-cliff:gain also shows the net sum in this currency, e.g. "₪"; '' = dollars only
+    'local_per_usd': 0,         # units of local_currency per dollar, e.g. 3.32; 0 = dollars only
+    'gain_texts': {
+        'empty': 'cache-cliff gain: nothing recorded yet ({path}). Rows appear after trims and hints.',
+        'head': 'cache-cliff gain since {since}, {sessions} sessions (list prices, cache write + reads until compaction):',
+        'trims': '- trimmed {n} Bash outputs, {chars} characters kept out of the context: saved {usd}',
+        'texts': '- its own texts (rule, hints, stats lines): {n} texts, {chars} characters: cost {usd}',
+        'paid_off': 'cache-cliff paid off by {usd}{local}',
+        'cost_more': 'cache-cliff cost {usd}{local} more than it saved',
+        'local': ' (≈ {currency}{sum})',
+        'no_transcript': '({n} sessions without a transcript: counted with the write only)',
+        'note': 'Not counted: moving to a fresh session after a hint, and the re-reads a trim may cause.',
+    },
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
     'miss_rate': 0,             # tokens written per step as a share of the context now; 0 = measured (mean writes of the latest warm steps / C)
@@ -1318,6 +1332,7 @@ def emit(event, out, s=DEFAULTS):
     bad = hook_output_problems(event, out)
     if bad:
         out = {'systemMessage': text(s, 'format_error_text', what=event + ' output', problem=bad, setting='(code)')}
+    else: ledger_add(s, 'added', model_text_chars(out))
     print(json.dumps(out, ensure_ascii=False))
 
 
@@ -1576,8 +1591,105 @@ def trim_output(ev, st, s, sid):
     path = os.path.join(d, f'{safe}-{st["trimmed"]}.txt')
     with open(path, 'w', encoding='utf-8') as f:
         f.write(out + ('\n--- stderr ---\n' + err if err else ''))
-    return dict(r, stdout=fmt_trimmed(out, half, s, path) if len(out) > 2 * half else out,
-                stderr=fmt_trimmed(err, half, s, path) if len(err) > 2 * half else err)
+    new = dict(r, stdout=fmt_trimmed(out, half, s, path) if len(out) > 2 * half else out,
+               stderr=fmt_trimmed(err, half, s, path) if len(err) > 2 * half else err)
+    ledger_add(s, 'trim', n - len(new['stdout']) - len(new['stderr']))
+    return new
+
+
+LEDGER = {}   # sid and transcript of the running hook, for ledger rows written from emit()
+
+
+def ledger_path(s):
+    return os.path.join(state_dir(s), 'ledger.sqlite')
+
+
+def ledger_add(s, kind, chars):
+    """One row in <state_dir>/ledger.sqlite (setting ledger): 'trim' = characters a trim kept out of the
+    context, 'added' = characters of cache-cliff's own text the model reads. Never raises."""
+    if not s.get('ledger') or not chars or not LEDGER.get('sid'): return
+    try:
+        os.makedirs(state_dir(s), exist_ok=True)
+        con = sqlite3.connect(ledger_path(s), timeout=1)
+        try:
+            con.execute('CREATE TABLE IF NOT EXISTS events (ts REAL, sid TEXT, transcript TEXT, kind TEXT, chars INTEGER)')
+            con.execute('INSERT INTO events VALUES (?, ?, ?, ?, ?)',
+                        (time.time(), str(LEDGER['sid']), LEDGER.get('transcript') or '', kind, int(chars)))
+            con.commit()
+        finally: con.close()
+    except (sqlite3.Error, OSError, ValueError): pass
+
+
+def model_text_chars(out):
+    """Characters of a hook output that reach the model (not systemMessage, which only the user sees)."""
+    h = out.get('hookSpecificOutput') or {}
+    return sum(len(str(x or '')) for x in (h.get('additionalContext'), h.get('permissionDecisionReason'),
+                                            out.get('reason') if out.get('decision') == 'block' else None))
+
+
+def main_calls(path):
+    """[(epoch, model, segment)] of the main conversation's model calls; segment grows at each compaction."""
+    calls, seen, seg = [], set(), 0
+    with open(path, encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            try: d = json.loads(line)
+            except ValueError: continue
+            if d.get('isSidechain'): continue
+            if d.get('type') == 'system' and d.get('subtype') == 'compact_boundary':
+                seg += 1; continue
+            m = d.get('message') or {}
+            at = _ts(d.get('timestamp'))
+            key = m.get('id') or d.get('uuid')
+            if d.get('type') != 'assistant' or not m.get('usage') or at is None or key in seen: continue
+            seen.add(key); calls.append((at, m.get('model') or '', seg))
+    return calls
+
+
+def gain(s, since=0):
+    """Sums from the ledger: {'trims', 'trim_chars', 'saved', 'texts', 'text_chars', 'cost', 'sessions', 'no_transcript'}.
+    A row's cost weight = tokens * (5-minute write + cache read * later main-chain calls before the next compaction)."""
+    d = dict(trims=0, trim_chars=0, saved=0.0, texts=0, text_chars=0, cost=0.0, sessions=0, no_transcript=0, first=None)
+    try:
+        con = sqlite3.connect(ledger_path(s), timeout=1)
+        try: rows = con.execute('SELECT ts, sid, transcript, kind, chars FROM events WHERE ts >= ? ORDER BY ts', (since,)).fetchall()
+        finally: con.close()
+    except sqlite3.Error: return d
+    by = {}
+    for r in rows: by.setdefault(r[2] or r[1], []).append(r)
+    cpt = s.get('chars_per_token') or DEFAULTS['chars_per_token']
+    for tr, rs in by.items():
+        d['sessions'] += 1
+        try: calls = main_calls(os.path.expanduser(tr)) if tr else []
+        except OSError: calls = []
+        if not calls: d['no_transcript'] += 1
+        times = [c[0] for c in calls]
+        for ts, _, _, kind, chars in rs:
+            d['first'] = ts if d['first'] is None else min(d['first'], ts)
+            i = bisect.bisect_right(times, ts)
+            seg = calls[i][2] if i < len(calls) else None
+            steps = sum(1 for c in calls[i:] if c[2] == seg)
+            model = next((c[1] for c in calls[i:] if c[1] in PRICES or c[1] in (s.get('prices') or {})), s['default_model'])
+            r = rates(model, s)
+            usd = chars / cpt * (r[1] + steps * r[3]) / 1e6 * (s.get('price_multiplier') or 1.0)
+            if kind == 'trim': d['trims'] += 1; d['trim_chars'] += chars; d['saved'] += usd
+            else: d['texts'] += 1; d['text_chars'] += chars; d['cost'] += usd
+    return d
+
+
+def fmt_gain(s, d):
+    """Report for /cache-cliff:gain (setting gain_texts)."""
+    t = dict(DEFAULTS['gain_texts'], **(s.get('gain_texts') or {}))
+    if not d['sessions']: return checked(s, 'gain report', t['empty'].format(path=ledger_path(s)), 'gain_texts')
+    net = d['saved'] - d['cost']
+    loc = ''
+    if s.get('local_per_usd') and s.get('local_currency'):
+        loc = t['local'].format(sum=f'{abs(net) * s["local_per_usd"]:,.2f}', currency=s['local_currency'])
+    lines = [t['head'].format(sessions=d['sessions'], since=time.strftime('%Y-%m-%d', time.localtime(d['first']))),
+             t['trims'].format(n=d['trims'], chars=f'{d["trim_chars"]:,}', usd=fmt_money(d['saved'], s)),
+             t['texts'].format(n=d['texts'], chars=f'{d["text_chars"]:,}', usd=fmt_money(d['cost'], s)),
+             (t['paid_off'] if net >= 0 else t['cost_more']).format(usd=fmt_money(abs(net), s), local=loc)]
+    if d['no_transcript']: lines.append(t['no_transcript'].format(n=d['no_transcript']))
+    return checked(s, 'gain report', '\n'.join(lines + [t['note']]), 'gain_texts')
 
 
 def call_cost(model, u, s):
@@ -1719,11 +1831,17 @@ def main():
         if mode == 'schema':                    # writes schemas/cache-cliff.schema.json
             print(json.dumps(config_schema(), indent=2, ensure_ascii=False))
             return
+        if mode == 'gain':                      # for the /cache-cliff:gain skill; no stdin; argv[2] = days (optional)
+            s = load_settings()
+            days = float(sys.argv[2]) if len(sys.argv) > 2 else 0
+            print(fmt_gain(s, gain(s, time.time() - days * 86400 if days > 0 else 0)))
+            return
         if mode == 'settings':                  # for the /cache-cliff:settings skill; no stdin
             print(checked(load_settings(), 'settings report', fmt_settings_report(), '(code)', shows_templates=True))
             return
         ev = json.load(sys.stdin)
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
+        LEDGER.update(sid=sid, transcript=ev.get('transcript_path') or '')
         st = load_state(sid)
         now = time.time()
         if mode in ('start', 'reset', 'compacted'):   # SessionStart (new, resumed, compacted, cleared); PostCompact

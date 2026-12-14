@@ -124,7 +124,7 @@ class RuntimeCheck(unittest.TestCase):
 
 # Functions allowed to build text with f-strings, and why. Everything else must call a formatter.
 ALLOWED = {
-    'formatter': {'hook_output_problems', 'fmt_hint', 'fmt_nudge', 'fmt_trim_marker', 'fmt_trimmed', 'fmt_stats', 'fmt_status', 'fmt_money', 'fmt_settings_report', 'checked'},
+    'formatter': {'hook_output_problems', 'fmt_hint', 'fmt_nudge', 'fmt_trim_marker', 'fmt_trimmed', 'fmt_stats', 'fmt_status', 'fmt_money', 'fmt_settings_report', 'fmt_gain', 'checked'},
     'validator message': {'validate_doc', 'check_reply', 'check_handoff_reply', 'net_write', 'config_problems', 'load_settings_sources'},
     'file name or path': {'handoff_path', 'worker_path', 'template_path', 'doc_kind', 'handoff_prompt', 'trim_output'},
 }

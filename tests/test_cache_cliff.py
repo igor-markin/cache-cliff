@@ -1152,3 +1152,50 @@ class WorkerRules(unittest.TestCase):
         self.assertIn(os.path.join(d, 'nope.md'), miss)
         self.assertEqual(cc.worker_rules(S, d), '')
         self.assertTrue(os.path.exists(os.path.join(cc.PLUGIN_ROOT, 'examples', 'worker-rules.md')))
+
+
+class Ledger(unittest.TestCase):
+    def setUp(self):
+        self.s = dict(S, state_dir=tempfile.mkdtemp(), output_dir=tempfile.mkdtemp())
+        now = time.time()
+        self.path = transcript([(now - 100 + i, 50_000, 100) for i in range(10)], compact_at=8)
+        cc.LEDGER.update(sid='led', transcript=self.path)
+        self.addCleanup(cc.LEDGER.clear)
+
+    def rows(self):
+        import sqlite3
+        con = sqlite3.connect(cc.ledger_path(self.s))
+        try: return con.execute('SELECT kind, chars FROM events ORDER BY rowid').fetchall()
+        finally: con.close()
+
+    def test_trim_and_own_text_are_recorded(self):
+        ev = {'tool_name': 'Bash', 'tool_response': {'stdout': 'x' * 20_000, 'stderr': ''}}
+        r = cc.trim_output(ev, {}, self.s, 'led')
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.emit('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': 'hint'}}, self.s)
+            cc.emit('Stop', {'systemMessage': 'user only'}, self.s)
+        self.assertEqual(self.rows(), [('trim', 20_000 - len(r['stdout'])), ('added', 4)])
+
+    def test_off_writes_nothing(self):
+        cc.ledger_add(dict(self.s, ledger=False), 'trim', 100)
+        self.assertFalse(os.path.exists(cc.ledger_path(self.s)))
+
+    def test_gain_weights_by_later_calls_until_compaction(self):
+        cc.ledger_add(self.s, 'trim', 22_000)              # after all 10 calls: write only
+        t0 = time.time() - 200                              # before every call: 8 calls until the compaction
+        import sqlite3
+        con = sqlite3.connect(cc.ledger_path(self.s))
+        con.execute('INSERT INTO events VALUES (?, ?, ?, ?, ?)', (t0, 'led', self.path, 'added', 2200))
+        con.commit(); con.close()
+        d = cc.gain(self.s)
+        r = cc.rates('claude-opus-5-5', self.s)
+        self.assertEqual((d['trims'], d['texts'], d['sessions']), (1, 1, 1))
+        self.assertAlmostEqual(d['saved'], 10_000 * r[1] / 1e6)
+        self.assertAlmostEqual(d['cost'], 1000 * (r[1] + 8 * r[3]) / 1e6)
+        out = cc.fmt_gain(dict(self.s, local_currency='₪', local_per_usd=3.32), d)
+        self.assertIn('paid off by', out)
+        self.assertIn('≈ ₪', out)
+
+    def test_gain_without_rows(self):
+        self.assertIn('nothing recorded yet', cc.fmt_gain(self.s, cc.gain(self.s)))
