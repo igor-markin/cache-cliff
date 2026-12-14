@@ -180,8 +180,8 @@ class Sizes(unittest.TestCase):
         self.assertEqual(cc.image_tokens(self.png(2000, 1500), std), 1564)
 
     def test_measured_session_sizes(self):
-        # 14.12 on Igor's Mac: a 2940x1714 screenshot arrived as 2520x1469 and grew the context by 4,974 tokens
-        # (incl. the tool_result wrapper); the rule gives 4,770. A 1024x1024 icon: rule 1,369, measured 1,886.
+        # 14.12, clean run (no MCP, no hooks): 1024x1024 PNG = 1,368 tokens more than 28x28 (rule: 37*37 - 1).
+        # A 2940x1714 screenshot arrived as 2520x1469, matching the reference resize.
         self.assertEqual(cc.resized_size(2940, 1714), (2520, 1469))
         self.assertEqual(cc.image_tokens(self.png(2520, 1469)), 4770)
         self.assertEqual(cc.image_tokens(self.png(1024, 1024)), 1369)

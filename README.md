@@ -123,7 +123,7 @@ Every number is a setting, and every default has one of three sources: **Anthrop
 
 Checked against Anthropic's own numbers in `tests/test_cache_cliff.py`: the docs' image table (200×200 → 64, 1920×1080 → 2,691, 3840×2160 → 2,576×1,449 and 4,784 tokens) and the A4 resize example (1075×1520 → 924×1307). One note: the docs' standard-tier table shows 1269×952 for a 2000×1500 image, while their reference code returns 1270×952; the token cost is 1,564 either way, and the plugin follows the code.
 
-Measured on a real session (14.12): a 2940×1714 screenshot reached the model as 2520×1469, exactly what the reference resize gives, and the context grew by 4,974 tokens: 4,770 for the image by the rule plus the tool-result wrapper.
+Measured on 14.12 with Claude Code and Haiku 5.5, one Read per run, no MCP servers and no hooks (`--strict-mcp-config`, `disableAllHooks`): a 1024×1024 PNG added exactly 1,368 tokens more context than a 28×28 PNG, which is the rule's 37 × 37 − 1 × 1. The tool-result wrapper around an image costs 81 tokens. Separately, a 2940×1714 screenshot reached the model as 2520×1469, exactly what the reference resize gives. Measurements taken with MCP servers or hooks on are noisy: Claude Code inserts server and hook messages between calls.
 
 ## Settings
 
