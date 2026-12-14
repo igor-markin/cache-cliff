@@ -1,4 +1,5 @@
 """Offline tests. Run: python3 -m unittest discover -s tests"""
+import math
 import json, os, re, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -823,6 +824,23 @@ class StatsInReply(unittest.TestCase):
         self.assertEqual(cc.clock(dict(S, time_zone='Asia/Jerusalem'), 1797247500.0), '13:25')
         self.assertEqual(cc.clock(dict(S, time_zone='UTC'), 1797247500.0), '11:25')
         self.assertEqual(cc.clock(dict(S, time_zone='No/Such'), 1797247500.0), time.strftime('%H:%M', time.localtime(1797247500.0)))
+
+
+class PayoffSteps(unittest.TestCase):
+    """The hint gives the break-even step count; it must match the closed form in docs/how-it-works.md."""
+    def test_matches_formula(self):
+        price = (5.0, 6.25, 10.0, 0.5)          # input, 5m write, 1h write, read: w = 2, r = 0.1 with ttl 60
+        C, F, m = 283000, 85000, 0.02
+        k = (1 - m) * 0.1 + m * 2
+        n = cc.payoff_steps(C, 81000, 4000, m, 60, 0, price)
+        self.assertEqual(n, math.floor(F * (2 - k) / (k * (C - F))) + 1)
+        self.assertEqual(n, 6)
+
+    def test_cold_cache_pays_off_at_once(self):
+        self.assertEqual(cc.payoff_steps(283000, 81000, 4000, 0.02, 60, 120, (5.0, 6.25, 10.0, 0.5)), 1)
+
+    def test_never_when_fresh_is_not_smaller(self):
+        self.assertIsNone(cc.payoff_steps(80000, 81000, 4000, 0.02, 60, 0, (5.0, 6.25, 10.0, 0.5)))
 
 
 class Compaction(unittest.TestCase):

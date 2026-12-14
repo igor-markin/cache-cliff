@@ -177,3 +177,25 @@ miss  = miss_rate or estimate_miss_rate
 - `agents/clean-worker.md` has `omitClaudeMd: true` and no conversation history.
 - It saves the full result in `work_dir` and returns the path and at most 5 lines.
 - What it still inherits, by surface: [subagents.md](subagents.md).
+
+## Break-even steps
+
+The hint tells Claude after how many steps a fresh session pays off, so it can compare that with the work left. Same model as the 10-step sums (`_side`, `costs` in `scripts/cache_cliff.py`). All prices are relative to the input price of the model:
+
+- `C`: context now; `F = S + H`: fresh-session start plus handoff tokens.
+- `w`: cache write, 1.25 (5-minute TTL) or 2 (1-hour TTL); `r`: cache read, 0.1 ([prompt caching pricing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
+- `m`: cache miss share per step (measured, or `estimate_miss_rate`); `k = (1 − m)·r + m·w`: one warm step per token.
+
+Cost of `n` steps:
+
+| | Cost |
+|---|---|
+| Stay, cache warm | `C · n · k` |
+| Stay, cache expired | `C · (w + (n − 1)·k)` |
+| Fresh session (first step always writes) | `F · (w + (n − 1)·k)` |
+
+With a warm cache the fresh session is cheaper once `n > F·(w − k) / (k·(C − F))`. With an expired cache it is cheaper from the first step whenever `C > F`. The plugin finds the smallest such `n` by stepping through `n = 1…100` with the same `costs()` it prints, so long-context price tiers on either side are included; past 100 the hint leaves the count out.
+
+Example (round numbers, not a real session): `C` = 283K, `F` = 85K, 1-hour TTL (`w` = 2), `m` = 2% → `k` = 0.138, so `n > 85·1.862 / (0.138·198)` ≈ 5.8: a fresh session pays off from step 6.
+
+Not included, on purpose and on both sides: context growth during those steps, model output (the same either way), and what a handoff loses.
