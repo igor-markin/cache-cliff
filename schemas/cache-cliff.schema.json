@@ -156,6 +156,18 @@
       "type": "string",
       "default": "If the task is long: finish the current action, write a short handoff (done / left / key files) and continue in a new thread with it. Short task left? Just finish here."
     },
+    "project_handoff": {
+      "type": "string",
+      "default": "self",
+      "enum": [
+        "self",
+        "advise"
+      ]
+    },
+    "advice_project_self": {
+      "type": "string",
+      "default": "If the task is long: without asking, finish the current action, write the handoff with /cache-cliff:handoff, ask the project's coordinator to start a new thread \"<this title>, part N\" with the handoff path and the person's latest messages, tell the person in one line with a link to the new thread, then resolve this thread with a line \"Closed: handed off to <new thread>\". PR subscriptions and pending questions move with it. Fewer steps left? Just finish here (setting project_handoff)."
+    },
     "handoff_prompt": {
       "type": "string",
       "default": "Write a handoff so a fresh session can continue this task without this conversation. Keep it under {handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, commands and links; Decisions and constraints; Open questions. Facts only, no history. cache-cliff created {handoff_file} with the required frontmatter and headers: fill it in with the Edit tool, keep every header exactly and in order, replace every \"<fill in\" placeholder, write \"none\" where there is nothing. cache-cliff checks the file after each edit and tells you what to fix{latest}. Then reply with exactly two lines and nothing else: line 1 is the bare path {handoff_file} (no other words, no backticks), line 2 is the Next step line. cache-cliff checks the reply."

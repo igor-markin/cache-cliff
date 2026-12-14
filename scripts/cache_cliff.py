@@ -93,6 +93,14 @@ DEFAULTS = {
                    'Short task left? Just finish here.'),
     'advice_project': ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
                        'and continue in a new thread with it. Short task left? Just finish here.'),
+    'project_handoff': 'self',  # Projects: 'self' = Claude moves the work to a new thread by itself (advice_project_self);
+                                # 'advise' = it only advises (advice_project) and you decide
+    'advice_project_self': ('If the task is long: without asking, finish the current action, write the handoff '
+                            'with /cache-cliff:handoff, ask the project\'s coordinator to start a new thread "<this '
+                            'title>, part N" with the handoff path and the person\'s latest messages, tell the person in '
+                            'one line with a link to the new thread, then resolve this thread with a line "Closed: '
+                            'handed off to <new thread>". PR subscriptions and pending questions move with it. Fewer '
+                            'steps left? Just finish here (setting project_handoff).'),
     'handoff_prompt': ('Write a handoff so a fresh session can continue this task without this conversation. Keep it under '
                        '{handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, '
                        'commands and links; Decisions and constraints; Open questions. Facts only, no history. cache-cliff created '
@@ -408,7 +416,7 @@ def _cast(v, e):
 
 ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired'],
          'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
-         'stats_in_reply': ['auto', 'on', 'off'], 'stats_style': ['auto', 'full', 'short'],
+         'stats_in_reply': ['auto', 'on', 'off'], 'project_handoff': ['self', 'advise'], 'stats_style': ['auto', 'full', 'short'],
          'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
          'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
@@ -721,8 +729,10 @@ def state_dir(s=None):
 
 def advice(where, s=None):
     s = s or DEFAULTS
-    t = s.get('advice_project' if where == 'project' else 'advice_cli') or DEFAULTS['advice_project' if where == 'project' else 'advice_cli']
-    return t
+    key = 'advice_cli'
+    if where == 'project':
+        key = 'advice_project_self' if s.get('project_handoff', DEFAULTS['project_handoff']) == 'self' else 'advice_project'
+    return s.get(key) or DEFAULTS[key]
 
 
 def handoff_path(s, sid='', now=None, env=os.environ):

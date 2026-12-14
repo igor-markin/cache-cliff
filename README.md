@@ -91,6 +91,18 @@ It shows (illustrative numbers): `🧗 355,000 / 1,000,000 (36%) · cache warm, 
 
 The surface is detected automatically (`surface: auto`); after an automatic compaction the count restarts. In Projects the hint goes to Claude by default (`show_to: auto`), and Claude passes it on to you in its reply. Hooks run only where Claude Code runs; plain claude.ai chats without Claude Code do not run plugins.
 
+### Claude Projects: do I need project instructions?
+
+No. The plugin's hooks hand Claude its rules with every message (the hint, the stats line, the output diet), so nothing has to go into the project instructions, and the plugin cannot edit them anyway. By default (`project_handoff: self`) a thread that has grown too big moves the work to a new thread by itself: it writes the handoff with `/cache-cliff:handoff`, asks the project's coordinator for a thread "<title>, part N" with it, tells you in one line and closes itself.
+
+Optional: if your project has its own rules about closing threads or asking before acting, add a line so they do not conflict, for example:
+
+```text
+When cache-cliff says a fresh thread is cheaper and more than 2–3 steps are left: write the handoff with /cache-cliff:handoff, ask the coordinator for a new thread "<title>, part N" with it and my latest messages, tell me in one line with a link, and close this thread without asking.
+```
+
+If you prefer to decide yourself, set `project_handoff` to `advise` instead.
+
 ## Output diet
 
 Most of a long session is tool output that is re-read on every step. With `output_diet` on (default), cache-cliff:
@@ -189,7 +201,9 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `steps_ahead` | `10` | `N`: steps you expect to keep working |
 | `handoff_tokens` | `4000` | `H` |
 | `handoff_prompt` | see [how it works](docs/how-it-works.md#handoff-and-advice) | instruction for `/cache-cliff:handoff`; `{handoff_tokens}` and `{work_dir}` are filled in |
-| `advice_cli`, `advice_project` | see the code | last sentence of the hint in Claude Code and in Projects |
+| `advice_cli`, `advice_project` | see the code | last sentence of the hint in Claude Code and in Projects (`advice_project` with `project_handoff: advise`) |
+| `project_handoff` | `self` | Claude Projects: `self` = when the hint fires and the task is long, Claude moves the work to a new thread by itself: handoff, asks the project's coordinator for a new thread with it, one line to you, closes the old thread (`advice_project_self`); `advise` = it only advises and you decide |
+| `advice_project_self` | see the code | the instruction for `project_handoff: self` |
 | `fresh_start_tokens` | `0` | `S`; `0` = the first model call of this session. Required for the no-transcript estimate |
 | `miss_rate` | `0` | `0` = measured from this session |
 | `miss_rate_min_calls` | `10` | no hint until the session has this many model calls to measure the miss rate |

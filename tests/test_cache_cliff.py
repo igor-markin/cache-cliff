@@ -447,6 +447,10 @@ class Handoff(unittest.TestCase):
     def test_advice_is_a_setting(self):
         self.assertIn('/clear', cc.advice('cli', S))
         self.assertIn('new thread', cc.advice('project', S))
+        self.assertIn('without asking', cc.advice('project', S))           # project_handoff: self (default)
+        self.assertIn('coordinator', cc.advice('project', S))
+        self.assertNotIn('without asking', cc.advice('project', dict(S, project_handoff='advise')))
+        self.assertIn('new thread', cc.advice('project', dict(S, project_handoff='advise')))
         self.assertEqual(cc.advice('cli', dict(S, advice_cli='Mine.')), 'Mine.')
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
@@ -480,7 +484,7 @@ class Texts(unittest.TestCase):
         for k in ('hint_text', 'hint_cold_text', 'hint_warm_text', 'hint_share_text', 'hint_measured_text',
                   'hint_estimate_text', 'hint_unsized_text', 'cache_warm_text', 'cache_expired_text', 'diet_rule',
                   'worker_note', 'nudge_text', 'block_text', 'trim_marker', 'stats_texts', 'handoff_prompt',
-                  'advice_cli', 'advice_project', 'estimate_error'):
+                  'advice_cli', 'advice_project', 'advice_project_self', 'estimate_error'):
             self.assertIn(k, cc.DEFAULTS, k)
 
     def test_own_texts_are_used_and_bad_fields_fall_back(self):
