@@ -161,6 +161,12 @@
       "title": "Compaction point (tokens)",
       "description": "0 = read from your Claude Code settings and environment; default auto = 400,000 on 1M models. Set it in cloud sessions, where a size saved to your claude.ai account is not visible.",
       "default": 0
+    },
+    "time_zone": {
+      "type": "string",
+      "title": "Time zone",
+      "description": "IANA time zone for times in the stats line, e.g. Asia/Jerusalem. Empty = the system's local time (UTC in cloud containers).",
+      "default": ""
     }
   },
   "icon": "./.claude-plugin/icon.png"

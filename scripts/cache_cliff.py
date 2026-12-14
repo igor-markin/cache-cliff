@@ -82,8 +82,9 @@ DEFAULTS = {
     'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
     'stats_in_reply': 'auto',   # 'on': also hand Claude the stats line at each prompt to end its reply with (for surfaces
                                 # that do not show hook messages); 'off': never; auto = on in Projects
-    'stats_in_reply_text': ('cache-cliff: end your reply to the person with this line, verbatim, on a line of its own '
-                            '(setting stats_in_reply): {line}'),
+    'stats_in_reply_text': ('cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of '
+                            'your last message to the person in this turn only, not in earlier ones (setting '
+                            'stats_in_reply): {line}'),
     'advice_cli': ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
                    'then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. '
                    'Short task left? Just finish here.'),

@@ -93,7 +93,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 
 ## Stats line
 
-One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: end your reply to the person with this line, verbatim, on a line of its own (setting stats_in_reply): {line}`), one line, and Claude ends its reply with it. That line is as of the prompt.
+One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones (setting stats_in_reply): {line}`), one line, and Claude ends its reply with it. That line is as of the prompt.
 
 ```text
 {prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
