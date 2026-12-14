@@ -1,4 +1,4 @@
-![cache-cliff: know when starting fresh is cheaper. Best cases from a replay of 1,033 real sessions: up to 70% off the next 10 steps, up to 46% off one session, up to $32.84 saved in one session; per session median 15% off, worst $1.10 more, 21 of 81 sessions cost more](assets/hero.webp)
+![cache-cliff: know when starting fresh is cheaper. Best cases from a replay of 1,033 real sessions: up to 70% off the next 10 steps, up to 49% off one session, up to $32.84 saved in one session; per session median 14% off, worst $1.10 more, 21 of 81 sessions cost more when the work ended before the switch paid off](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
@@ -18,7 +18,7 @@ Prompt caching makes long sessions feel free. They are not:
 - **The cache is never hit 100%.** In one real session (Opus 5.5) we measured **1.2%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
 - **The cache expires.** After the TTL (5 minutes by default, or 1 hour), your next prompt re-writes *everything* at 1.25× or 2× ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
 
-**What it would have saved.** Replayed over the author's 1,026 real Claude Code sessions (list prices, offline, no model calls), following every hint would have saved **$199.64**: **23.1%** of the spend after the first hint and 3.8% of all spend. By model: Opus 5.5 20.8%, Sonnet 5.5 26.6%, Haiku 5.5 53.8%. Models without plugin prices are not counted. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#savings-replay-1412-offline-no-model-calls)).
+**What it would have saved.** Replayed over 1,033 of the author's real Claude Code sessions on v0.2.4 (default settings, list prices, offline, no model calls), following every hint would have saved **$151.64**: **27.8%** of the spend after the first hint. It would have cost more in 21 of the 81 hinted sessions ($6.03 in total), mostly because the work ended before the fresh session paid off its first write. Models without plugin prices are not counted. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#hero-image-2026-12-14)).
 
 So past a certain size, the cheapest next step is to write a short handoff and start fresh. Nobody computes that point by hand. cache-cliff does it on every prompt.
 
