@@ -103,6 +103,12 @@ class Projects(unittest.TestCase):
         self.assertIn('ESTIMATE', msg)
         self.assertIn('measured error: median 7.5%, p90 21%', msg)
 
+    def test_min_saving_pct(self):
+        now = time.time()
+        ev = {'transcript_path': '', 'session_id': 'p9'}
+        self.assertIsNotNone(cc.decide(ev, dict(S, min_saving_pct=0), now=now, state={'chars': 900_000, 'prev_last': now - 60}, env=self.ENV)[0])
+        self.assertIsNone(cc.decide(ev, dict(S, min_saving_pct=95), now=now, state={'chars': 900_000, 'prev_last': now - 60}, env=self.ENV)[0])
+
     def test_estimate_can_be_off(self):
         st = {'chars': 900_000}
         line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=False), state=st, env=self.ENV)[1]
@@ -803,6 +809,11 @@ class StatsInReply(unittest.TestCase):
         ctx = out['hookSpecificOutput']['additionalContext']
         self.assertRegex(ctx, r'once per turn: at the end of your last message.*: 🧗 ESTIMATE \(no transcript\) ')
         self.assertIsNone(cc.hook_output_problems('UserPromptSubmit', out))
+
+    def test_only_a_persons_message_in_projects(self):
+        self.assertTrue(cc.stats_in_reply(dict(S, surface='project'), '<wake reason="mention"><message from="human">hi</message></wake>'))
+        self.assertFalse(cc.stats_in_reply(dict(S, surface='project'), '<wake reason="external-event"><event source="github"/></wake>'))
+        self.assertTrue(cc.stats_in_reply(dict(S, surface='project'), 'plain prompt'))
 
     def test_cli_and_off_do_not(self):
         self.assertNotIn('once per turn', self.run_prompt({}))

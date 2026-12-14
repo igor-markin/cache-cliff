@@ -60,6 +60,7 @@ DEFAULTS = {
     'handoff_tokens': 4000,     # H: size of the note you carry into the fresh session
     'remind_every_tokens': 50000,  # hint again only after the context grew this much since the last hint
     'min_context_tokens': 30000,   # never hint below this
+    'min_saving_pct': 20,       # hint only when the fresh session is at least this % cheaper over steps_ahead; 0 = any saving
     'reset_ratio': 0.5,         # context fell below this share of the last hint -> it was compacted, hint anew
     'miss_rate_min_calls': 10,  # measure the miss rate only after this many model calls; no hint before
     'on_hint': 'remind',        # 'remind': show the hint, the message goes on; 'block': stop the message once, resend to go on
@@ -657,9 +658,13 @@ def clock(s, ts):
     return time.strftime(fmt, lt) + (' UTC' if not tz and lt.tm_gmtoff == 0 else '')
 
 
-def stats_in_reply(s):
+def stats_in_reply(s, prompt=''):
+    """In Projects a turn also starts for a GitHub event, a scheduled check or another session's report; only a
+    person's message gets the line there (its wake has from="human"), so the line is not repeated on every event."""
     v = s.get('stats_in_reply', 'auto')
-    return surface(s) == 'project' if v == 'auto' else v == 'on'
+    on = surface(s) == 'project' if v == 'auto' else v == 'on'
+    if on and isinstance(prompt, str) and '<wake' in prompt and 'from="human"' not in prompt: return False
+    return on
 
 
 def text(s, key, **kw):
@@ -1294,7 +1299,7 @@ def decide(ev, s, now=None, state=None, env=os.environ):
                         s.get('price_multiplier') or 1.0)
     hinted = st.get('hinted_c')
     if hinted is not None and c < hinted * s['reset_ratio']: hinted = None      # compacted or cleared since
-    go = c >= s['min_context_tokens'] and stay > fresh and (hinted is None or c >= hinted + s['remind_every_tokens'])
+    go = c >= s['min_context_tokens'] and fresh < stay * (1 - (s.get('min_saving_pct') or 0) / 100) and (hinted is None or c >= hinted + s['remind_every_tokens'])
     line = fmt_log('run', where=where, kind='est' if est else 'measured', c=c, S=S, miss=miss, ttl=ttl, pause=pause,
                    model=model, stay=stay, fresh=fresh, unsized=st.get('unsized', 0), hint=int(go))
     if not go: return None, line
@@ -1592,7 +1597,7 @@ def main():
                     f.write(fmt_log_line(line) + '\n')
             except OSError: pass
         extra = ''
-        if stats_in_reply(s):
+        if stats_in_reply(s, ev.get('prompt')):
             sl = stats_line(ev, s, st, now)
             if sl: extra = checked(s, 'stats in reply', text(s, 'stats_in_reply_text', line=sl), 'stats_in_reply_text', one_line=True)
         if not msg:

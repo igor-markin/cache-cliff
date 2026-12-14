@@ -49,6 +49,14 @@
       "default": 30000,
       "min": 0
     },
+    "min_saving_pct": {
+      "type": "number",
+      "title": "Minimum saving, %",
+      "description": "Hint only when a fresh session is at least this % cheaper over the next steps. 0 = any saving.",
+      "default": 20,
+      "min": 0,
+      "max": 95
+    },
     "on_hint": {
       "type": "string",
       "title": "When a fresh session is cheaper",
