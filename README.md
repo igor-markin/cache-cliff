@@ -1,4 +1,4 @@
-![cache-cliff: know when starting fresh is cheaper. Best cases from a replay of 1,033 real sessions: up to 70% off the next 10 steps, up to 49% off one session, up to $32.84 saved in one session; per session median 14% off, worst $1.10 more, 21 of 81 sessions cost more when the work ended before the switch paid off](assets/hero.webp)
+![cache-cliff: know when starting fresh is cheaper. A replay of 1,068 real sessions with default settings saved 29% of the spend after the first hint. Up to 80% off the next 10 steps (one hint, block mode), up to 50% off one session; per session median 19% off, worst $0.79 more, 13 of 50 sessions cost more when the work ended before the switch paid off](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
@@ -18,7 +18,7 @@ Prompt caching makes long sessions feel free. They are not:
 - **The cache is never hit 100%.** In one real session (Opus 5.5) we measured **1.2%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
 - **The cache expires.** After the TTL, your next prompt re-writes *everything* at 2× or 1.25× the input price ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). In Claude Code the main conversation gets a 1-hour TTL on a subscription within plan usage, and 5 minutes with an API key, usage credits or a cloud provider ([Claude Code docs](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)).
 
-**What it would have saved.** Replayed over 1,033 of the author's real Claude Code sessions on v0.2.4 (default settings, list prices, offline, no model calls), following every hint would have saved **$151.64**: **27.8%** of the spend after the first hint. It would have cost more in 21 of the 81 hinted sessions ($6.03 in total), mostly because the work ended before the fresh session paid off its first write. Models without plugin prices are not counted. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#hero-image-2026-12-14)).
+**What it would have saved.** Replayed over 1,068 of the author's real Claude Code sessions on the current code (default settings, list prices, offline, no model calls), following every hint would have saved **$77.95**: **29.4%** of the spend after the first hint. It would have cost more in 13 of the 50 hinted sessions ($2.37 in total), mostly because the work ended before the fresh session paid off its first write. With `on_hint: block` (you start fresh before the turn runs) the same replay saves $299.80, 34.0%. Segments with a model the plugin cannot price are not counted. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#savings-replay-2026-12-14-offline-no-model-calls)).
 
 So past a certain size, the cheapest next step is to write a short handoff and start fresh. Nobody computes that point by hand. cache-cliff does it on every prompt.
 
@@ -44,15 +44,17 @@ That's it. No packages to install, no API keys, no network. The hooks run `pytho
 When a fresh session would be at least 20% cheaper over the next 10 steps, you get one line. It comes again only after the context grows by another 50,000 tokens (`remind_every_tokens`):
 
 ```text
-🧗 cache-cliff: The cache expired (137 min idle, TTL 60 min), so this turn re-writes it. Each step re-reads
-283,379 tokens (measured from this session, cache miss 1.2%, 70.8% of the 400,000 tokens where Claude Code
-compacts (auto)). Your next 10 steps (setting steps_ahead) cost $3.02 here vs $0.91 in a fresh session of
-81,072 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). If the task is long: finish the
-current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact.
-The /cache-cliff:handoff command writes it for you. Short task left? Just finish here.
+🧗 cache-cliff: The cache expired (163 min idle, TTL 60 min), so this turn re-writes it. Each step re-reads
+875,810 tokens (measured from this session, cache miss 0.7%, 87.6% of 1,000,000 tokens; Claude Code compacts
+at or before that point (autoCompactWindow)). Your next 10 steps (setting steps_ahead) cost $4.51 here vs
+$0.41 in a fresh session of 76,066 + 4,000 handoff tokens (Anthropic list prices, claude-sonnet-5-5). A fresh
+session is cheaper from the next step. If the task is long: finish the current action, write a short handoff
+(done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it
+for you. Short task left? Just finish here. Your message was not sent (setting on_hint=block). Send it again
+to continue in this session.
 ```
 
-This is the hint the current code prints for a real session (Opus 5.5, 2026-10-12), replayed offline. In that session the next step after the idle break cost $2.30 instead of $0.17 ([data and method](docs/evidence.md#hero-image-2026-12-14)).
+This is the hint the current code prints with `on_hint: block` for a real session (Sonnet 5.5, 2026-10-06), replayed offline. That session ran before Claude Code moved auto-compact to about 400K and grew to 875,810 tokens, so the example uses a compaction point of 1,000,000 (`autoCompactWindow`). The real next 10 steps cost $4.64; in a fresh session they would have cost about $0.91 (−80%). With the default `on_hint: remind` this turn runs here anyway, so the hint compares the steps after it ([data and method](docs/evidence.md#hero-image-2026-12-14)).
 
 Every number in the hint is measured from your session, taken from Anthropic's published prices, or one of your settings. Nothing is rounded or guessed.
 
