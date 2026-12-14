@@ -5,8 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-14
+
 ### Added
 - The hint says after how many steps a fresh session pays off (`hint_payoff_text`), so Claude can stay when less work is left. Formula in [how it works](docs/how-it-works.md#break-even-steps). In the replay, 21 of 81 hinted sessions would have cost more because the work ended before that point.
+
+### Documentation
+- Hero image and README: the per-session maximum is −49% (Haiku 5.5, $2.10 → $1.07), not −46%; median −14%; the worst case is explained (the work ended before the switch paid off). README savings now use the same v0.2.4 replay: $151.64 (27.8%) over 1,033 sessions.
 
 ## [0.2.4] — 2026-12-14
 
@@ -108,7 +113,8 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.5
 [0.2.4]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.4
 [0.2.3]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.3
 [0.2.2]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.2
