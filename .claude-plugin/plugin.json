@@ -1,7 +1,7 @@
 {
   "name": "cache-cliff",
   "displayName": "cache-cliff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Know when your long Claude Code session costs more than starting fresh. Prompt-cache-aware break-even hint on every prompt.",
   "author": {
     "name": "Igor Markin",
@@ -71,6 +71,32 @@
         "project"
       ],
       "default": "auto"
+    },
+    "output_diet": {
+      "type": "boolean",
+      "title": "Output diet",
+      "description": "Tell Claude at session start to put long answers and output in files, and nudge it after a big tool result.",
+      "default": true
+    },
+    "long_output_chars": {
+      "type": "number",
+      "title": "Long output (characters)",
+      "description": "Answers or output longer than this go to a file; the chat gets a summary and the path.",
+      "default": 3000,
+      "min": 200
+    },
+    "big_tool_output_chars": {
+      "type": "number",
+      "title": "Nudge after tool output (characters)",
+      "description": "Nudge Claude after a single tool result longer than this.",
+      "default": 10000,
+      "min": 1000
+    },
+    "search_tool": {
+      "type": "string",
+      "title": "Search tool to recommend",
+      "description": "What the rule tells Claude to use to read only the needed lines.",
+      "default": "the Grep tool (ripgrep) or rg"
     }
   },
   "icon": "./.claude-plugin/icon.png"

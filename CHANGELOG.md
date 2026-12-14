@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] — unreleased
+
+### Added
+- Output diet: a session-start rule (long answers and output go to a file, the chat gets a summary and the path) and a one-line nudge after a big tool result. Settings: `output_diet`, `long_output_chars`, `big_tool_output_chars`, `diet_remind_chars`, `search_tool`, `diet_ignore_tools`, `diet_rule`.
+- Boolean and list values from environment variables.
+
+### Changed
+- `SessionStart` hook now runs on every source; it restarts the count only after compact or clear.
+
 ## [0.1.0] — 2026-12-14
 
 ### Added
@@ -16,5 +25,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.0
 [0.1.0]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.1.0
