@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- The hint says after how many steps a fresh session pays off (`hint_payoff_text`), so Claude can stay when less work is left. Formula in [how it works](docs/how-it-works.md#break-even-steps). In the replay, 21 of 81 hinted sessions would have cost more because the work ended before that point.
+
 ## [0.2.4] — 2026-12-14
 
 ### Added

@@ -283,6 +283,10 @@
       "type": "string",
       "default": "🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} handoff tokens (Anthropic list prices, {model}). {advice}"
     },
+    "hint_payoff_text": {
+      "type": "string",
+      "default": "A fresh session pays off after {n} steps; if fewer steps are left, staying here is cheaper. "
+    },
     "hint_cold_text": {
       "type": "string",
       "default": "The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. "

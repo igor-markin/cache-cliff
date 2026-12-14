@@ -132,6 +132,7 @@ DEFAULTS = {
     'hint_text': ('🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} '
                   'steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} '
                   'handoff tokens (Anthropic list prices, {model}). {advice}'),
+    'hint_payoff_text': 'A fresh session pays off after {n} steps; if fewer steps are left, staying here is cheaper. ',
     'hint_cold_text': 'The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. ',
     'hint_warm_text': ' Cache {cache}.',
     'hint_share_text': ', {pct} of the {compact} tokens where Claude Code compacts ({source})',
@@ -568,6 +569,15 @@ def _side(c, n, miss, ttl, first_cold, price):
     r = hit / inp
     step = (1 - miss) * r + miss * w
     return c * ((w if first_cold else step) + (n - 1) * step) * inp / 1e6
+
+
+def payoff_steps(c, S, H, miss, ttl, pause_min, price, price_fresh=None, limit=100):
+    """Fewest steps after which a fresh session costs less than staying: the fresh side pays its first write
+    of S + H, then each step re-reads less. None if it does not pay off within `limit` steps."""
+    for n in range(1, limit + 1):
+        stay, fresh = costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh)
+        if fresh < stay: return n
+    return None
 
 
 def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0):
@@ -1200,7 +1210,7 @@ def fmt_money(x, s=DEFAULTS):
 money = fmt_money
 
 
-def fmt_hint(s, where, est, c, S, H, miss, ttl, pause, model, stay, fresh, cw, src, image_tokens=0, unsized=0):
+def fmt_hint(s, where, est, c, S, H, miss, ttl, pause, model, stay, fresh, cw, src, image_tokens=0, unsized=0, payoff=None):
     """The break-even hint (settings hint_*)."""
     if model == 'unknown': model = f'model unknown, priced as {s["default_model"]}'
     cold = text(s, 'hint_cold_text', idle=int(pause), ttl=ttl) if pause > ttl else ''
@@ -1214,7 +1224,7 @@ def fmt_hint(s, where, est, c, S, H, miss, ttl, pause, model, stay, fresh, cw, s
         how = text(s, 'hint_measured_text', miss=f'{miss:.1%}')
     msg = text(s, 'hint_text', cold=cold, tokens=f'{c:,}', how=how, share=share, warm=warm, steps=s['steps_ahead'],
                stay=f'${stay:.2f}', fresh=f'${fresh:.2f}', start=f'{S:,}', handoff=f'{H:,}', model=model,
-               advice=advice(where, s))
+               advice=(text(s, 'hint_payoff_text', n=payoff) if payoff else '') + advice(where, s))
     return checked(s, 'hint', msg, 'hint_text')
 
 
@@ -1326,7 +1336,8 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     st['hinted_c'], st['hinted_at'], st['hint_cold'] = c, now, pause > ttl
     cw, src = compact_window(model, s, env)
     msg = fmt_hint(s, where=where, est=est, c=c, S=S, H=H, miss=miss, ttl=ttl, pause=pause, model=model, stay=stay,
-                   fresh=fresh, cw=cw, src=src, image_tokens=st.get('image_tokens', 0), unsized=st.get('unsized', 0))
+                   fresh=fresh, cw=cw, src=src, image_tokens=st.get('image_tokens', 0), unsized=st.get('unsized', 0),
+                   payoff=payoff_steps(c, S, H, miss, ttl, pause, rates(model, s, c), rates(model, s, S + H)))
     return msg, line
 
 

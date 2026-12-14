@@ -271,6 +271,7 @@ Texts. Each is a template; `{name}` fields are filled in, and a text with an unk
 |---|---|
 | `hint_text` | the break-even hint; built from `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text` or `hint_estimate_text`, `hint_unsized_text`, and the advice |
 | `hint_cold_text`, `hint_warm_text`, `hint_share_text`, `hint_measured_text`, `hint_estimate_text`, `hint_unsized_text` | pieces of the hint |
+| `hint_payoff_text` | `A fresh session pays off after {n} steps; if fewer steps are left, staying here is cheaper. ` — the break-even step count, put before the advice ([formula](docs/how-it-works.md#break-even-steps)) |
 | `cache_warm_text`, `cache_expired_text` | cache state in the hint and the status line |
 | `nudge_text` | the output-diet nudge after a big tool result |
 | `block_text` | added to the hint when a message is blocked |
