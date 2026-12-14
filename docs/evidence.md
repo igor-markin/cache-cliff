@@ -160,12 +160,13 @@ Use these ratios to set the character thresholds per language. For example, `lon
 
 ## Hero image (2026-12-14)
 
-`assets/hero.webp` plots `assets/hero-data-7c06cf89.csv`: steps 155–194 of one real session (Claude Opus 5.5, 2026-10-12), cost per step at Anthropic list prices.
+`assets/hero.webp` shows the best "up to" cases of an offline replay (same method as [Savings replay](#savings-replay-1412-offline-no-model-calls), current code, default settings, no model calls) over 1,031 of the author's real sessions, at Anthropic list prices. All three are estimates of "if the hint had been followed":
 
-- `real_cost_usd` is measured from the transcript. Step 185 cost $2.2992 vs $0.1743 for step 184: the session was idle for 137 minutes, the 60-minute cache expired, and the whole context was written to the cache again.
-- `fresh_estimate_usd` is a replay estimate of the same steps in a fresh session after a handoff; no such session existed. Its step 185 value is overstated and is not plotted.
-- The terminal text is the hint the current code prints for this session (replay, not shown live), quoted verbatim and shortened with "…".
-- The background picture was generated with Google Gemini; all text and the chart are drawn from the data above.
+- **Up to −70% on the next 10 steps:** the best single hint, by ratio and by dollars: $3.02 here vs $0.91 in a fresh session (Opus 5.5, 283,379 tokens, after 137 minutes idle; session 7c06cf89, 2026-10-12, also in `assets/hero-data-7c06cf89.csv`).
+- **Up to −52% on one session:** $12.00 → $5.73 of the spend after the first hint (Opus 5.5, 2026-11-08). Only sessions with at least $1 spent after the first hint count, to avoid tiny denominators.
+- **Up to $33.57 saved in one session:** $97.79 → $64.22, −34% (Opus 5.5, 2026-10-19).
+- Not used: the cost of one step after the cache expired (up to 98×, measured) is the price of a miss, not a saving.
+- The background picture was generated with Google Gemini; all text is drawn from the data above.
 
 ## clean-worker model range (2026-12-14)
 
