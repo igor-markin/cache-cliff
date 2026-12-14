@@ -50,7 +50,15 @@ write a short handoff (done / left / key files), then /clear and paste it — or
 
 Every number in the hint is measured from your session, taken from Anthropic's published prices, or one of your settings. Nothing is rounded or guessed.
 
-After an idle break it also tells you the cache has gone cold, because that turn re-writes the whole context anyway.
+The hint also shows how much of the model's context window the session uses and whether the cache is still warm (minutes left of its TTL). After an idle break it tells you the cache has expired, because that turn re-writes the whole context anyway. Window sizes come from Anthropic's [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) (setting `context_windows`).
+
+**Status line.** The same numbers can stay on screen all the time. Claude Code plugins cannot set the status line themselves, so add it to `~/.claude/settings.json`:
+
+```json
+"statusLine": { "type": "command", "command": "python3 ~/.claude/plugins/marketplaces/cache-cliff/scripts/cache_cliff.py statusline" }
+```
+
+It shows: `🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $1.19 here, $0.40 fresh`. The window size comes from Claude Code's own status line data.
 
 **Want a hard stop instead of a reminder?** Set `on_hint` to `block`. The message that triggers the hint is not sent; Claude Code shows the hint and your original message, and Claude sees neither. Send the same message again to continue in this session, or start fresh. Each hint blocks at most once. With `block_on: cache_expired` it blocks only when the cache expired after an idle break. This uses the documented `UserPromptSubmit` block ([hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)). Claude Code runs this hook for some messages you did not type too: scheduled tasks, `/loop`, background subagents reporting back and messages from other sessions. A block stops such a message once as well, so keep `remind` if you rely on them.
 
@@ -72,6 +80,11 @@ Most of a long session is tool output that is re-read on every step. With `outpu
 - after a single tool result longer than `big_tool_output_chars` (default 10,000) gives Claude a one-line nudge, at most once per `diet_remind_chars` (100,000) of tool output.
 
 Note: Claude's own words cost about the same in a file as in the chat; the saving comes from shorter replies and from big tool output that never enters the context. Hooks cannot shorten the output of built-in tools.
+
+## Keep long results out of the context
+
+- **Save big Bash output to a file** (`trim_big_output: true`, off by default). A Bash result above `big_tool_output_chars` is saved whole to a file in `output_dir`. Claude sees its first and last `long_output_chars / 2` characters and the file path, and reads more with ripgrep when it needs to. This uses the documented `PostToolUse` `updatedToolOutput` ([hooks reference](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)). The command still runs exactly as Claude wrote it; only what Claude sees is shortened. Only Bash, because its output shape is documented.
+- **Clean worker agent** `cache-cliff:clean-worker`. For a self-contained task with a long result: research, a review, an analysis, a generated document. It starts with no conversation history (subagents run "in its own context window"), writes the full result to a file in `work_dir` and returns only the path and a short summary. Give it the whole task in one message. Plugin subagents load in Claude Code; claude.ai chat ignores plugin agents and hooks except in the unified Claude experience ([component support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)).
 
 ## How it works
 
@@ -148,6 +161,10 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
 | `estimate_without_transcript` | `false` | Projects: estimate `C` from counted characters; the hint says ESTIMATE |
 | `chars_per_token` | `0` | your calibration for the estimate (compare `log_file` with a session that has a transcript) |
+| `trim_big_output` | `false` | Bash only: save a result above `big_tool_output_chars` to a file, Claude sees its start, end and path |
+| `output_dir` | `` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
+| `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |
+| `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
 | `output_diet` | `true` | session-start rule and big-output nudge |
 | `long_output_chars` | `3000` | what counts as "long" in the rule |
 | `big_tool_output_chars` | `10000` | nudge after one tool result above this |

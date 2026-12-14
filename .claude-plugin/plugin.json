@@ -137,6 +137,18 @@
       "description": "0: measured from this session's first model call. Required for the estimate.",
       "default": 0,
       "min": 0
+    },
+    "trim_big_output": {
+      "type": "boolean",
+      "title": "Save big Bash output to a file",
+      "description": "On: a Bash result above big_tool_output_chars is saved whole to a file; Claude sees its start, its end and the file path.",
+      "default": false
+    },
+    "work_dir": {
+      "type": "string",
+      "title": "Work folder for the clean-worker agent",
+      "description": "Where cache-cliff:clean-worker saves full results. Relative paths are under the project.",
+      "default": ".claude/cache-cliff/work"
     }
   },
   "icon": "./.claude-plugin/icon.png"

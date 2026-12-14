@@ -40,6 +40,10 @@ PRICES = {
     'claude-haiku-5-5':  [(100_000, (0.10, 0.125, 0.20, 0.01)), (None, (0.50, 0.625, 1.00, 0.05))],
 }
 
+# Context window in tokens. Source: https://platform.claude.com/docs/en/about-claude/models/overview (checked 2026-12-14).
+CONTEXT_WINDOWS = {'claude-fable-5-2': 1_000_000, 'claude-fable-5-1': 1_000_000, 'claude-opus-5-5': 1_000_000,
+                   'claude-sonnet-5-5': 1_000_000, 'claude-haiku-5-5': 1_000_000}
+
 # Every default is either documented by Anthropic (doc link), measured from your own session, or your choice.
 DEFAULTS = {
     # --- Your choices: what "worth moving" and "long" mean to you ---
@@ -61,12 +65,17 @@ DEFAULTS = {
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
     'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
+    'trim_big_output': False,   # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
+                                # its first and last long_output_chars/2 characters and the file path
+    'output_dir': '',
+    'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
     'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
     'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
     # --- Documented by Anthropic ---
+    'context_windows': {},      # override or add models: {"id": tokens}; unknown models show no window share
     'prices': {},               # override or add models: {"id": [input, w5m, w1h, hit]} or tiers [[up_to, [..]], [null, [..]]]
     'price_multiplier': 1.0,    # 1.1 for US-only inference (inference_geo), see the pricing page; scales both sums
     'image_patch_px': 28,       # visual token = 28x28 px patch: https://platform.claude.com/docs/en/build-with-claude/vision
@@ -327,6 +336,15 @@ def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0):
     return stay * mult, fresh * mult
 
 
+def window(model, s):
+    return (s.get('context_windows') or {}).get(model) or CONTEXT_WINDOWS.get(model) or 0
+
+
+def cache_state(pause, ttl):
+    """'expired' after an idle break longer than the TTL, else whole minutes of the TTL left."""
+    return 'expired' if pause > ttl else f'warm, {int(ttl - pause)} of {ttl} min left'
+
+
 def advice(where):
     if where == 'project':
         return ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
@@ -370,13 +388,16 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     if not go: return None, line
     st['hinted_c'], st['hinted_at'], st['hint_cold'] = c, now, pause > ttl
     cold = f'The cache expired ({int(pause)} min idle, TTL {ttl} min), so this turn re-writes it. ' if pause > ttl else ''
+    win = window(model, s)
+    share = f', {c / win:.1%} of the {win:,}-token context window' if win else ''
+    warm = '' if pause > ttl else f' Cache {cache_state(pause, ttl)}.'
     if est:
         how = (f'ESTIMATE from your settings, no transcript here: {S:,} start tokens + counted characters / '
                f'{s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens')
         if st.get('unsized'): how += f'; {st["unsized"]} attachment(s) of unknown size not included'
     else:
         how = f'measured from this session, cache miss {miss:.1%}'
-    msg = (f'🧗 cache-cliff: {cold}Each step re-reads {c:,} tokens ({how}). '
+    msg = (f'🧗 cache-cliff: {cold}Each step re-reads {c:,} tokens ({how}{share}).{warm} '
            f'Your next {s["steps_ahead"]} steps (setting steps_ahead) cost ${stay:.2f} here vs ${fresh:.2f} '
            f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where))
     return msg, line
@@ -388,10 +409,16 @@ DIET_RULE = ('Keep this session cheap: every token in the context is re-read on 
              'you need with {search}. Read a document in full only when its exact content matters.')
 
 
+WORKER_NOTE = (' For a self-contained task with a long result, you can delegate it to the cache-cliff:clean-worker '
+               'agent: give it the whole task and the work folder {work}; it returns only a file path and a short summary.')
+
+
 def diet_rule(s):
     t = s.get('diet_rule') or DIET_RULE
-    try: return t.format(long=s['long_output_chars'], search=s['search_tool'])
-    except (KeyError, IndexError, ValueError): return t
+    try: rule = t.format(long=s['long_output_chars'], search=s['search_tool'])
+    except (KeyError, IndexError, ValueError): rule = t
+    if s.get('diet_rule') or not s.get('work_dir'): return rule     # your own rule replaces everything
+    return rule + WORKER_NOTE.format(work=s['work_dir'])
 
 
 def diet_nudge(ev, st, s, chars):
@@ -420,6 +447,47 @@ def should_block(s, st):
     return True
 
 
+def trim_output(ev, st, s, sid):
+    """Bash result above big_tool_output_chars: save it whole to a file and return the shortened output Claude
+    should see instead (PostToolUse updatedToolOutput), or None."""
+    r = ev.get('tool_response')
+    if not s.get('trim_big_output') or ev.get('tool_name') != 'Bash' or not isinstance(r, dict): return None
+    out, err = r.get('stdout'), r.get('stderr') or ''
+    if not isinstance(out, str) or not isinstance(err, str) or r.get('isImage'): return None
+    n = len(out) + len(err)
+    if n <= s['big_tool_output_chars']: return None
+    d = os.path.expanduser(s.get('output_dir') or os.path.join(STATE_DIR, 'out'))
+    os.makedirs(d, exist_ok=True)
+    st['trimmed'] = st.get('trimmed', 0) + 1
+    safe = ''.join(ch for ch in str(sid) if ch.isalnum() or ch in '-_')[:64] or 'session'
+    path = os.path.join(d, f'{safe}-{st["trimmed"]}.txt')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(out + ('\n--- stderr ---\n' + err if err else ''))
+    half = max(0, s['long_output_chars'] // 2)
+
+    def cut(t, keep):
+        if len(t) <= 2 * keep: return t
+        return (t[:keep] + f'\n[cache-cliff: {len(t) - 2 * keep:,} of {len(t):,} characters omitted. '
+                f'Full output: {path}. Read only the lines you need with {s["search_tool"]}.]\n' + t[-keep:])
+    return dict(r, stdout=cut(out, half), stderr=cut(err, half))
+
+
+def statusline(ev, s):
+    """One line for Claude Code's status line: context vs window, cache state, and the two sums."""
+    path = ev.get('transcript_path') or ''
+    calls, last = (read_usage(path) if path and os.path.exists(path) else ([], None))
+    if not calls: return '🧗 cache-cliff: waiting for the first model call'
+    c, S, miss, ttl, model = measure(calls, s)
+    cw = ev.get('context_window') or {}
+    win = cw.get('context_window_size') or window(model, s)
+    pause = (time.time() - (last or time.time())) / 60
+    line = f'🧗 {c:,}' + (f' / {win:,} ({c / win:.0%})' if win else '') + f' · cache {cache_state(pause, ttl)}'
+    if miss is None: return line + f' · measuring ({len(calls)}/{s["miss_rate_min_calls"]} calls)'
+    stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s, c),
+                        rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+    return line + f' · next {s["steps_ahead"]}: ${stay:.2f} here, ${fresh:.2f} fresh'
+
+
 def main():
     try:
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
@@ -436,12 +504,22 @@ def main():
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart',
                                                          'additionalContext': diet_rule(s)}}, ensure_ascii=False))
             return
+        if mode == 'statusline':                # Claude Code status line: read-only, prints one line
+            print(statusline(ev, load_settings()))
+            return
         if mode == 'tool':
             s = load_settings()
+            trimmed = trim_output(ev, st, s, sid)
+            if trimmed is not None:                 # Claude sees the shortened output; count what it sees
+                ev = dict(ev, tool_response=trimmed)
             m_in, m_out = measure_size(ev.get('tool_input'), s), measure_size(ev.get('tool_response'), s)
             tally(st, tuple(a + b for a, b in zip(m_in, m_out)), now)
-            nudge = diet_nudge(ev, st, s, m_out[0])   # text only: an image is not output you can write to a file
+            nudge = None if trimmed is not None else diet_nudge(ev, st, s, m_out[0])   # text only, never images
             save_state(sid, st)
+            if trimmed is not None:
+                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
+                                                         'updatedToolOutput': trimmed}}, ensure_ascii=False))
+                return
             if nudge:
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
                                                          'additionalContext': nudge}}, ensure_ascii=False))

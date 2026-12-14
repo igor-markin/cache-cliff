@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- The hint shows the share of the model's context window in use (sizes from the models overview, setting `context_windows`) and the cache state: warm with minutes left of the TTL, or expired.
+- `cache_cliff.py statusline`: one status line with context vs window, cache state and both sums.
+- `trim_big_output` (off by default): a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
+- Plugin subagent `cache-cliff:clean-worker`: does a self-contained task with no conversation history, saves the full result in `work_dir` and returns only the path and a short summary. The session-start rule mentions it.
 - `on_hint: block` stops the message that triggers a hint, once, and shows the hint with your original message; resend it to continue. `block_on: cache_expired` blocks only when the cache expired after an idle break. Default stays `remind`.
 - Price for Claude Fable 5.1 (input $10, 5m write $12.50, 1h write $20, cache hit $0.25 per MTok, from the pricing page, checked 2026-12-14).
 
