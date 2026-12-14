@@ -132,7 +132,7 @@ DEFAULTS = {
     'hint_text': ('🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} '
                   'steps (setting steps_ahead) cost {stay} here vs {fresh} in a fresh session of {start} + {handoff} '
                   'handoff tokens (Anthropic list prices, {model}). {advice}'),
-    'hint_payoff_text': 'A fresh session pays off after {n} steps; if fewer steps are left, staying here is cheaper. ',
+    'hint_payoff_text': 'A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. ',
     'hint_cold_text': 'The cache expired ({idle} min idle, TTL {ttl} min), so this turn re-writes it. ',
     'hint_warm_text': ' Cache {cache}.',
     'hint_share_text': ', {pct} of the {compact} tokens where Claude Code compacts ({source})',
@@ -189,6 +189,7 @@ DEFAULTS = {
         'window': ' · window {window}',
         'cache_warm': 'cache warm until {until}',
         'cache_expired': 'cache expired',
+        'cache_ttl': 'cache lives {ttl} min, then re-written',
         'turn': 'this turn {usd}',
         'session': 'session {usd}',
         'unpriced': ' (+{n} without a list price)',
@@ -200,6 +201,7 @@ DEFAULTS = {
         'short_estimate': 'Est. ',
         'short_cache_warm': 'cache till {until}',
         'short_cache_expired': 'cache expired',
+        'short_cache_ttl': 'cache {ttl} min, then cold',
         'short_next': '{steps} steps {stay} · new {fresh}',
         'short_pending': 'cost after 1st reply',
         'short_compacted': 'compacted',
@@ -1224,7 +1226,7 @@ def fmt_hint(s, where, est, c, S, H, miss, ttl, pause, model, stay, fresh, cw, s
         how = text(s, 'hint_measured_text', miss=f'{miss:.1%}')
     msg = text(s, 'hint_text', cold=cold, tokens=f'{c:,}', how=how, share=share, warm=warm, steps=s['steps_ahead'],
                stay=f'${stay:.2f}', fresh=f'${fresh:.2f}', start=f'{S:,}', handoff=f'{H:,}', model=model,
-               advice=(text(s, 'hint_payoff_text', n=payoff) if payoff else '') + advice(where, s))
+               advice=(text(s, 'hint_payoff_text', n=payoff, steps='step' if payoff == 1 else 'steps') if payoff else '') + advice(where, s))
     return checked(s, 'hint', msg, 'hint_text')
 
 
@@ -1258,7 +1260,8 @@ def fmt_stats(s, d):
     sh = 'short_' if style == 'short' else ''
     parts = {'context': head,
              'compacted': piece(s, sh + 'compacted', time=d['compacted']) if d.get('compacted') else '',
-             'cache': piece(s, sh + 'cache_warm', until=d['until']) if d['warm'] else piece(s, sh + 'cache_expired'),
+             'cache': piece(s, sh + 'cache_ttl', ttl=d['ttl']) if d.get('in_reply')
+             else piece(s, sh + 'cache_warm', until=d['until']) if d['warm'] else piece(s, sh + 'cache_expired'),
              'turn': piece(s, 'turn', usd=fmt_money(d['turn'], s)) if d['turn'] is not None else '',
              'session': piece(s, 'session', usd=fmt_money(d['total'], s))
              + (piece(s, 'unpriced', n=d['unpriced']) if d['unpriced'] else '') if d['total'] is not None else ''}
@@ -1453,14 +1456,17 @@ def human_prompt(prompt):
     return not (isinstance(prompt, str) and '<wake' in prompt and 'from="human"' not in prompt)
 
 
-def stats_line(ev, s, st, now=None, env=os.environ):
+def stats_line(ev, s, st, now=None, env=os.environ, in_reply=False):
     """One line after each reply: context vs the compaction point and window, cache expiry time, this turn's and
-    the session's cost at list prices (subagents included), and the two sums for the next steps."""
+    the session's cost at list prices (subagents included), and the two sums for the next steps.
+    in_reply: the line is made at the prompt but read after the reply, minutes later (Projects, 14.12: made 14:35
+    as "cache till 14:40", read 14:47). So it shows the TTL instead of a clock time, and with a 5-minute TTL it
+    prices the next steps with a cold first step, since the person's next message usually comes after it."""
     now = now or time.time()
     path = ev.get('transcript_path') or ''
     if not s.get('stats_line'): return None
     calls, last = read_usage(path) if path and os.path.exists(path) else ([], None)
-    if not calls: return estimated_stats_line(ev, s, st, now, env)
+    if not calls: return estimated_stats_line(ev, s, st, now, env, in_reply)
     c, S, miss, ttl, model = measure(calls, s)
     every = all_calls(path)
     costs_ = [call_cost(m, u, s) for _, m, u in every]
@@ -1476,13 +1482,19 @@ def stats_line(ev, s, st, now=None, env=os.environ):
     d = dict(c=c, cw=cw, src=src, win=win, turn=turn, total=total, unpriced=unpriced, runs=len(runs),
              kinds=sorted(kinds.items(), key=lambda x: -x[1]), runs_usd=sum(r[1] for r in runs if r[1] is not None),
              until=clock(s, (last or now) + ttl * 60),
-             warm=(now - (last or now)) / 60 <= ttl, stay=None, fresh=None, compacted=compacted_label(s, st))
+             warm=(now - (last or now)) / 60 <= ttl, stay=None, fresh=None, compacted=compacted_label(s, st),
+             ttl=ttl, in_reply=in_reply)
     if miss is not None:
-        d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
+        d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, reply_pause(ttl, in_reply), rates(model, s, c),
                                       rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
     return fmt_stats(s, d)
 
-def estimated_stats_line(ev, s, st, now, env=os.environ):
+def reply_pause(ttl, in_reply):
+    """Pause assumed before the next step: past a short TTL for a line read after the reply, else none."""
+    return ttl + 1 if in_reply and ttl < 60 else 0
+
+
+def estimated_stats_line(ev, s, st, now, env=os.environ, in_reply=False):
     """Stats line without a transcript (Claude Projects threads): context and next-steps sums from the same
     estimate as the hint (estimate_without_transcript), marked as an estimate; no turn or session cost."""
     if not s.get('estimate_without_transcript') or not s.get('chars_per_token'): return None
@@ -1492,10 +1504,11 @@ def estimated_stats_line(ev, s, st, now, env=os.environ):
     last = st.get('last') or now
     d = dict(c=c, cw=cw, src=src, win=window(model, s), turn=None, total=None, unpriced=0, runs=0, kinds=[], runs_usd=0,
              until=clock(s, last + ttl * 60),
-             warm=(now - last) / 60 <= ttl, est=True, pending=model == 'unknown', compacted=compacted_label(s, st))
+             warm=(now - last) / 60 <= ttl, est=True, pending=model == 'unknown', compacted=compacted_label(s, st),
+             ttl=ttl, in_reply=in_reply)
     if d['pending']: return fmt_stats(s, d)     # no model named yet (first prompt): no prices rather than wrong ones
-    d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
-                                  rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+    d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, reply_pause(ttl, in_reply),
+                                  rates(model, s, c), rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
     return fmt_stats(s, d)
 
 
@@ -1650,7 +1663,7 @@ def main():
             except OSError: pass
         extra = ''
         if stats_in_reply(s, ev.get('prompt')):
-            sl = stats_line(ev, s, st, now)
+            sl = stats_line(ev, s, st, now, in_reply=True)
             if sl: extra = checked(s, 'stats in reply', text(s, 'stats_in_reply_text', line=sl), 'stats_in_reply_text', one_line=True)
         if not msg:
             if extra: emit('UserPromptSubmit', {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': extra}}, s)

@@ -115,6 +115,7 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 | `window` | ` · window {window}`, only when the window differs from the compaction point |
 | `compacted`, `short_compacted` | `compacted`, `compacted` (add `{time}` for when): after a compaction, for your next `compacted_label_turns` (3) messages. The time comes from the `SessionStart` (`source: compact`) or `PostCompact` hook |
 | `cache_warm`, `cache_expired` | `cache warm until {until}`, `cache expired` |
+| `cache_ttl`, `short_cache_ttl` | `cache lives {ttl} min, then re-written`, `cache {ttl} min, then cold`: in the line added to the reply (`stats_in_reply`), which is read after the reply, so a clock time would already be past; with a 5-minute TTL the `next` sums then assume a cold first step |
 | `turn`, `session`, `unpriced` | `this turn {usd}`, `session {usd}`, ` (+{n} without a list price)` |
 | `subagents` | `subagents {n} ({kinds}) {usd}`, where kinds are `2 cache-cliff:clean-worker, 1 Explore` (most first) |
 | `next` | `next {steps}: {stay} here / {fresh} fresh` |
@@ -123,6 +124,12 @@ Example:
 
 ```text
 🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $1.20 · next 10: $4.10 here / $2.20 fresh
+```
+
+The same line added to a reply in Claude Projects (short style):
+
+```text
+🧗 Est. 134K/400K (33%) · cache 5 min, then cold · 10 steps $0.99 · new $0.61
 ```
 
 ## Status line
