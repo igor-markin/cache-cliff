@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - The hint shows the share of the model's context window in use (sizes from the models overview, setting `context_windows`) and the cache state: warm with minutes left of the TTL, or expired.
+- A stats line after every reply (Stop hook `systemMessage`, setting `stats_line`, on by default): context vs window, when the cache expires, this turn's and the session's cost at list prices, and the next-steps sums. Output prices added from the pricing page.
 - `cache_cliff.py statusline`: one status line with context vs window, cache state and both sums.
 - `trim_big_output` (off by default): a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
 - Plugin subagent `cache-cliff:clean-worker`: does a self-contained task with no conversation history, saves the full result in `work_dir` and returns only the path and a short summary. The session-start rule mentions it.

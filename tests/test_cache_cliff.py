@@ -325,3 +325,41 @@ class ContextAndTrim(unittest.TestCase):
         self.assertIn('cache-cliff:clean-worker', r)
         self.assertIn('.claude/cache-cliff/work', r)
         self.assertNotIn('clean-worker', cc.diet_rule(dict(S, work_dir='')))
+
+
+class StatsLine(unittest.TestCase):
+    def test_call_cost_from_usage(self):
+        u = {'input_tokens': 1_000_000, 'output_tokens': 1_000_000, 'cache_read_input_tokens': 1_000_000,
+             'cache_creation': {'ephemeral_5m_input_tokens': 1_000_000, 'ephemeral_1h_input_tokens': 1_000_000}}
+        self.assertAlmostEqual(cc.call_cost('claude-opus-5-5', u, S), 4 + 20 + 0.20 + 5 + 8)
+        small = {'input_tokens': 1000, 'output_tokens': 1_000_000}
+        self.assertAlmostEqual(cc.call_cost('claude-haiku-5-5', small, S), 0.0001 + 0.50)
+        big = {'input_tokens': 200_000, 'output_tokens': 1_000_000}
+        self.assertAlmostEqual(cc.call_cost('claude-haiku-5-5', big, S), 0.10 + 2.50)
+        self.assertIsNone(cc.call_cost('claude-unknown', small, S))
+
+    def test_line_after_reply(self):
+        now = time.time()
+        calls = [(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)]
+        path = transcript(calls)
+        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now)
+        self.assertTrue(line.startswith('🧗 355,000 / 1,000,000 tokens (36%) · cache warm until '))
+        self.assertIn(' · this turn $', line)
+        self.assertIn(' · session $', line)
+        self.assertIn(' · next 10: $', line)
+        self.assertIsNone(cc.stats_line({'transcript_path': path}, dict(S, stats_line=False), {}, now=now))
+        self.assertIsNone(cc.stats_line({}, S, {}, now=now))
+
+    def test_turn_is_calls_after_prompt(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        every = cc.all_calls(path)
+        want = sum(cc.call_cost(m, u, S) for at, m, u in every if at >= now - 90)
+        line = cc.stats_line({'transcript_path': path}, S, {'turn_at': now - 90}, now=now)
+        self.assertIn(f'this turn {cc.money(want)}', line)
+
+    def test_session_counts_every_compaction_segment(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)], compact_at=7)
+        self.assertEqual(len(cc.all_calls(path)), 14)
+        self.assertEqual(len(cc.read_usage(path)[0]), 7)

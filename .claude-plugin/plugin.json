@@ -149,6 +149,12 @@
       "title": "Work folder for the clean-worker agent",
       "description": "Where cache-cliff:clean-worker saves full results. Relative paths are under the project.",
       "default": ".claude/cache-cliff/work"
+    },
+    "stats_line": {
+      "type": "boolean",
+      "title": "Stats line after each reply",
+      "description": "One line after each reply: context vs window, when the cache expires, this turn's and the session's cost at list prices, and the next-steps sums.",
+      "default": true
     }
   },
   "icon": "./.claude-plugin/icon.png"

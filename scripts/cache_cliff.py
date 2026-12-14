@@ -40,6 +40,10 @@ PRICES = {
     'claude-haiku-5-5':  [(100_000, (0.10, 0.125, 0.20, 0.01)), (None, (0.50, 0.625, 1.00, 0.05))],
 }
 
+# Output prices, USD per million tokens, same source and date; Haiku 5.5 by prompt-length tier.
+OUTPUT_PRICES = {'claude-fable-5-2': 40.00, 'claude-fable-5-1': 50.00, 'claude-opus-5-5': 20.00,
+                 'claude-sonnet-5-5': 10.00, 'claude-haiku-5-5': [(100_000, 0.50), (None, 2.50)]}
+
 # Context window in tokens. Source: https://platform.claude.com/docs/en/about-claude/models/overview (checked 2026-12-14).
 CONTEXT_WINDOWS = {'claude-fable-5-2': 1_000_000, 'claude-fable-5-1': 1_000_000, 'claude-opus-5-5': 1_000_000,
                    'claude-sonnet-5-5': 1_000_000, 'claude-haiku-5-5': 1_000_000}
@@ -69,6 +73,7 @@ DEFAULTS = {
                                 # its first and last long_output_chars/2 characters and the file path
     'output_dir': '',
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
+    'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
@@ -76,6 +81,7 @@ DEFAULTS = {
     'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
     # --- Documented by Anthropic ---
     'context_windows': {},      # override or add models: {"id": tokens}; unknown models show no window share
+    'output_prices': {},        # override or add output prices: {"id": usd} or tiers [[up_to, usd], [null, usd]]
     'prices': {},               # override or add models: {"id": [input, w5m, w1h, hit]} or tiers [[up_to, [..]], [null, [..]]]
     'price_multiplier': 1.0,    # 1.1 for US-only inference (inference_geo), see the pricing page; scales both sums
     'image_patch_px': 28,       # visual token = 28x28 px patch: https://platform.claude.com/docs/en/build-with-claude/vision
@@ -473,6 +479,74 @@ def trim_output(ev, st, s, sid):
     return dict(r, stdout=cut(out, half), stderr=cut(err, half))
 
 
+def call_cost(model, u, s):
+    """USD of one model call from its own usage fields at list prices, or None for a model without prices."""
+    own, outs = s.get('prices') or {}, s.get('output_prices') or {}
+    if model not in own and model not in PRICES: return None
+    o = outs.get(model, OUTPUT_PRICES.get(model))
+    if o is None: return None
+    n = ctx(u)
+    inp, w5, w1, hit = rates(model, s, n)
+    if not isinstance(o, (int, float)):
+        o = next((v for up, v in o if up is None or n <= up), o[-1][1])
+    cr = u.get('cache_creation') or {}
+    e5, e1 = cr.get('ephemeral_5m_input_tokens'), cr.get('ephemeral_1h_input_tokens')
+    if e5 is None and e1 is None: e5, e1 = u.get('cache_creation_input_tokens') or 0, 0
+    usd = ((u.get('input_tokens') or 0) * inp + (e5 or 0) * w5 + (e1 or 0) * w1
+           + (u.get('cache_read_input_tokens') or 0) * hit + (u.get('output_tokens') or 0) * o) / 1e6
+    return usd * (s.get('price_multiplier') or 1.0)
+
+
+def all_calls(path):
+    """Every main-conversation model call in the transcript, compactions included: [(epoch, model, usage)]."""
+    out, seen = [], {}
+    with open(path, encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            try: d = json.loads(line)
+            except ValueError: continue
+            m = d.get('message') or {}
+            if d.get('isSidechain') or d.get('type') != 'assistant' or not isinstance(m, dict) or not m.get('usage'): continue
+            at = _ts(d.get('timestamp'))
+            if at is None: continue
+            k = m.get('id') or d.get('uuid')
+            row = (at, (m.get('model') or '').split('[')[0], m['usage'])
+            if k in seen: out[seen[k]] = row
+            else: seen[k] = len(out); out.append(row)
+    return out
+
+
+def money(x):
+    return f'${x:,.2f}' if x >= 0.01 else f'${x:,.4f}'
+
+
+def stats_line(ev, s, st, now=None):
+    """One line after each reply: context vs window, cache expiry time, this turn's and the session's cost at
+    list prices, and the two sums for the next steps. Only measured numbers; None without a transcript."""
+    now = now or time.time()
+    path = ev.get('transcript_path') or ''
+    if not s.get('stats_line') or not path or not os.path.exists(path): return None
+    calls, last = read_usage(path)
+    if not calls: return None
+    c, S, miss, ttl, model = measure(calls, s)
+    every = all_calls(path)
+    costs_ = [call_cost(m, u, s) for _, m, u in every]
+    turn_at = st.get('turn_at') or 0
+    turn = [x for (at, _, _), x in zip(every, costs_) if at >= turn_at]
+    unpriced = sum(1 for x in costs_ if x is None)
+    win = window(model, s)
+    parts = [f'🧗 {c:,}' + (f' / {win:,} tokens ({c / win:.0%})' if win else ' tokens')]
+    until = time.strftime('%H:%M', time.localtime((last or now) + ttl * 60))
+    parts.append(f'cache warm until {until}' if (now - (last or now)) / 60 <= ttl else 'cache expired')
+    parts.append(f'this turn {money(sum(x for x in turn if x is not None))}')
+    parts.append(f'session {money(sum(x for x in costs_ if x is not None))}'
+                 + (f' (+{unpriced} calls without a list price)' if unpriced else ''))
+    if miss is not None:
+        stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
+                            rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+        parts.append(f'next {s["steps_ahead"]}: {money(stay)} here / {money(fresh)} fresh')
+    return ' · '.join(parts)
+
+
 def statusline(ev, s):
     """One line for Claude Code's status line: context vs window, cache state, and the two sums."""
     path = ev.get('transcript_path') or ''
@@ -529,9 +603,12 @@ def main():
             s = load_settings()
             tally(st, measure_size(ev.get('last_assistant_message'), s), now)
             save_state(sid, st)
+            line = stats_line(ev, s, st, now)
+            if line: print(json.dumps({'systemMessage': line}, ensure_ascii=False))
             return
         s = load_settings()
         st['prev_last'] = st.get('last')
+        st['turn_at'] = now                     # this turn's calls are the ones after this moment
         tally(st, measure_size(ev.get('prompt'), s), now)
         ph = prompt_hash(ev.get('prompt'))
         resent = st.pop('blocked_hash', None) == ph     # the message we stopped, sent again: let it through

@@ -52,6 +52,14 @@ Every number in the hint is measured from your session, taken from Anthropic's p
 
 The hint also shows how much of the model's context window the session uses and whether the cache is still warm (minutes left of its TTL). After an idle break it tells you the cache has expired, because that turn re-writes the whole context anyway. Window sizes come from Anthropic's [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) (setting `context_windows`).
 
+**After every reply** you get one line (setting `stats_line`, on by default):
+
+```text
+🧗 256,703 / 1,000,000 tokens (26%) · cache warm until 13:04 · this turn $3.09 · session $41.85 · next 10: $0.68 here / $1.37 fresh
+```
+
+It is the Stop hook's `systemMessage`, "shown to the user" ([hooks reference](https://code.claude.com/docs/en/hooks#json-output)); Claude never sees it, so it costs no tokens. Costs are computed from each call's own usage in the transcript at list prices, main conversation only (subagents run in their own transcripts). A plugin cannot edit Claude's reply itself.
+
 **Status line.** The same numbers can stay on screen all the time. Claude Code plugins cannot set the status line themselves, so add it to `~/.claude/settings.json`:
 
 ```json
@@ -165,6 +173,8 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `output_dir` | `` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
 | `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
+| `stats_line` | `true` | after each reply: context vs window, cache expiry time, this turn's and the session's cost, next-steps sums |
+| `output_prices` | `{}` | add or override output prices, `{"model-id": usd}` or tiers |
 | `output_diet` | `true` | session-start rule and big-output nudge |
 | `long_output_chars` | `3000` | what counts as "long" in the rule |
 | `big_tool_output_chars` | `10000` | nudge after one tool result above this |
