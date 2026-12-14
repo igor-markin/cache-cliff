@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- `hint_payoff_now_text`: when a fresh session is cheaper from the next step, the hint says so instead of "pays off after 1 step; if fewer steps are left, staying here is cheaper".
+
+### Documentation
+- SECURITY.md lists every file the plugin writes (including trimmed Bash output, which can contain secrets) and every way it can block.
+- how-it-works: cache reads are 0.05× input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and 5.1, 0.1× on Haiku 5.5; the break-even example now pays off from step 10.
+- README: fixed four links to docs/subagents.md sections.
+
 ### Fixed
 - `stats_in_reply_text` says to put the line in a plain message (`post_message` in Projects), not in a widget's, card's or question block's text: that text is only a preview (14.12: a thread that ended its turns with a question block never showed the line).
 - A Projects thread's first turn (`<wake reason="spawn">`, the coordinator's task with the person's messages) now gets the stats line too; it was treated as a non-human wake.
