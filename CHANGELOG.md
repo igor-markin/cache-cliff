@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- `stats_in_reply_text`: the line goes once per turn, at the end of the last message only (14.12: a turn with two messages repeated the same line).
+
 ## [0.2.3] — 2026-12-14
 
 ### Fixed
