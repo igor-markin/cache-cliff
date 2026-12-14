@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.7] — 2026-12-14
+
 ### Added
 - `worker_effort` (default `medium`): clean-worker's effort as a setting; a call with another effort is sent back with the value to use, like the model.
 - Plugin options (`/plugin` → Configure options) for `worker_effort`, `worker_model_default`, `worker_model_min`, `worker_model_max` (Fable only with `fable`), `worker_bash`, `output_dir`, `trim_keep_chars` and `diet_remind_chars`.
@@ -152,7 +154,8 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/igor-markin/cache-cliff/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/igor-markin/cache-cliff/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.5
 [0.2.4]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.4
