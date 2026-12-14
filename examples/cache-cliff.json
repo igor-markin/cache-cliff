@@ -1,0 +1,13 @@
+{
+  "steps_ahead": 10,
+  "fresh_start_tokens": 0,
+  "handoff_tokens": 4000,
+  "miss_rate": 0,
+  "cache_ttl_minutes": 0,
+  "remind_every_tokens": 50000,
+  "min_context_tokens": 30000,
+  "show_to": "both",
+  "default_model": "claude-opus-5-5",
+  "log_file": "~/.claude/cache-cliff.log",
+  "prices": {}
+}

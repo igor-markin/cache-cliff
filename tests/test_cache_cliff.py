@@ -1,0 +1,91 @@
+"""Offline tests. Run: python3 -m unittest discover -s tests"""
+import json, os, sys, tempfile, time, unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import cache_cliff as cc
+
+
+def iso(t): return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(t))
+
+
+def transcript(calls, compact_at=None):
+    """calls: [(epoch, context_tokens, write_tokens)] -> path of a Claude Code-shaped JSONL."""
+    fd, path = tempfile.mkstemp(suffix='.jsonl')
+    with os.fdopen(fd, 'w') as f:
+        for i, (at, c, w) in enumerate(calls):
+            if compact_at is not None and i == compact_at:
+                f.write(json.dumps({'type': 'system', 'subtype': 'compact_boundary', 'timestamp': iso(at - 1)}) + '\n')
+            u = {'input_tokens': 2, 'cache_read_input_tokens': c - w - 2, 'cache_creation_input_tokens': w,
+                 'cache_creation': {'ephemeral_1h_input_tokens': w, 'ephemeral_5m_input_tokens': 0}}
+            f.write(json.dumps({'type': 'assistant', 'timestamp': iso(at),
+                                'message': {'id': f'm{i}', 'model': 'claude-opus-5-5', 'usage': u}}) + '\n')
+    return path
+
+
+S = dict(cc.DEFAULTS)
+
+
+class Formula(unittest.TestCase):
+    P = cc.PRICES['claude-opus-5-5']
+
+    def test_small_context_stays(self):
+        stay, fresh = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 1, self.P)
+        self.assertLess(stay, fresh)
+
+    def test_big_context_moves(self):
+        stay, fresh = cc.costs(400_000, 30_000, 4000, 10, 0.021, 60, 1, self.P)
+        self.assertGreater(stay, fresh)
+
+    def test_cold_cache_moves_earlier(self):
+        warm = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 1, self.P)
+        cold = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 90, self.P)
+        self.assertGreater(cold[0], warm[0])
+        self.assertGreater(cold[0], cold[1])
+
+    def test_more_misses_cost_more(self):
+        self.assertLess(cc.costs(200_000, 30_000, 0, 10, 0.0, 60, 1, self.P)[0],
+                        cc.costs(200_000, 30_000, 0, 10, 0.1, 60, 1, self.P)[0])
+
+
+class Hook(unittest.TestCase):
+    def test_measures_from_transcript(self):
+        now = time.time()
+        calls = [(now - 600 + i, 30_000 + i * 20_000, 1000) for i in range(15)]
+        path = transcript(calls)
+        msg, line = cc.decide({'transcript_path': path, 'session_id': 'a'}, S, now=now, state={})
+        self.assertIn('C=310000', line)
+        self.assertIn('S=30000', line)
+        self.assertIn('ttl=60', line)
+        self.assertIsNotNone(msg)
+
+    def test_hint_once_then_after_growth(self):
+        now = time.time()
+        st = {}
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        self.assertIsNotNone(cc.decide({'transcript_path': path, 'session_id': 'b'}, S, now=now, state=st)[0])
+        self.assertIsNone(cc.decide({'transcript_path': path, 'session_id': 'b'}, S, now=now, state=st)[0])
+        path2 = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(17)])
+        self.assertIsNotNone(cc.decide({'transcript_path': path2, 'session_id': 'b'}, S, now=now, state=st)[0])
+
+    def test_compaction_resets(self):
+        now = time.time()
+        calls = [(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)] + [(now - 10, 40_000, 1000)]
+        path = transcript(calls, compact_at=14)
+        msg, line = cc.decide({'transcript_path': path, 'session_id': 'c'}, S, now=now, state={})
+        self.assertIsNone(msg)
+        self.assertIn('C=40000', line)
+
+    def test_quiet_without_transcript(self):
+        self.assertIsNone(cc.decide({'transcript_path': '/nope.jsonl'}, S, state={})[0])
+
+
+class Settings(unittest.TestCase):
+    def test_env_and_plugin_options(self):
+        s = cc.load_settings({'CLAUDE_PLUGIN_OPTION_STEPS_AHEAD': '25', 'CACHE_CLIFF_SHOW_TO': 'user',
+                              'CLAUDE_PROJECT_DIR': '/nonexistent'})
+        self.assertEqual(s['steps_ahead'], 25)
+        self.assertEqual(s['show_to'], 'user')
+
+
+if __name__ == '__main__':
+    unittest.main()

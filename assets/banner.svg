@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="cache-cliff">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
+    <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#b45309"/></linearGradient>
+  </defs>
+  <rect width="1280" height="320" fill="url(#sky)"/>
+  <path d="M0 210 L520 150 L560 150 L560 320 L0 320 Z" fill="url(#rock)"/>
+  <path d="M560 150 L560 320" stroke="#fde68a" stroke-width="3"/>
+  <path d="M560 150 Q600 150 640 300" fill="none" stroke="#f87171" stroke-width="4" stroke-dasharray="10 8"/>
+  <text x="80" y="110" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" font-size="72" font-weight="800" fill="#f8fafc">cache-cliff</text>
+  <text x="82" y="150" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" font-size="26" fill="#cbd5e1">Know when your Claude Code session costs more than starting fresh.</text>
+  <g font-family="JetBrains Mono,Menlo,Consolas,monospace" font-size="20">
+    <text x="700" y="215" fill="#94a3b8">stay  = C · (first + (N−1)·step)</text>
+    <text x="700" y="250" fill="#94a3b8">fresh = (S+H) · (w + (N−1)·step)</text>
+    <text x="700" y="290" fill="#fbbf24">stay &gt; fresh  →  🧗 time to jump</text>
+  </g>
+</svg>
