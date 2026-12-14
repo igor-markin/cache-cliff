@@ -29,8 +29,11 @@ class Golden(unittest.TestCase):
             'image tokens); measured error: median 7.5%, p90 21%; 1 attachment(s) of unknown size not included, 125.0% of '
             'the 400,000 tokens where Claude Code compacts (auto)). Your next 10 steps (setting steps_ahead) cost $2.50 '
             'here vs $1.10 in a fresh session of 78,071 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). '
-            'If the task is long: finish the current action, write a short handoff (done / left / key files) and continue '
-            'in a new thread with it. Short task left? Just finish here.')
+            'If the task is long: without asking, finish the current action, write the handoff with /cache-cliff:handoff, a'
+            'sk the project\'s coordinator to start a new thread "<this title>, part N" with the handoff path and the person'
+            "'s latest messages, tell the person in one line with a link to the new thread, then resolve this thread with a"
+            ' line "Closed: handed off to <new thread>". PR subscriptions and pending questions move with it. Fewer steps l'
+            'eft? Just finish here (setting project_handoff).')
 
     def test_nudge(self):
         self.assertEqual(cc.fmt_nudge(S, 'Bash', 32000),
