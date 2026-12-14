@@ -49,6 +49,26 @@
       "default": 30000,
       "min": 0
     },
+    "on_hint": {
+      "type": "string",
+      "title": "When a fresh session is cheaper",
+      "description": "remind: show the hint, your message goes on. block: stop that message once and show the hint; send it again to continue here.",
+      "options": [
+        "remind",
+        "block"
+      ],
+      "default": "remind"
+    },
+    "block_on": {
+      "type": "string",
+      "title": "Block on",
+      "description": "With on_hint=block. any_hint: every hint; cache_expired: only when the cache expired after you were idle longer than its TTL.",
+      "options": [
+        "any_hint",
+        "cache_expired"
+      ],
+      "default": "any_hint"
+    },
     "show_to": {
       "type": "string",
       "title": "Show the hint to",

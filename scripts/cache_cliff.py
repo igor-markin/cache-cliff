@@ -26,7 +26,7 @@ command output go to a file, the chat gets a summary and the path; after a tool 
 Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart);
 reset is an alias of start kept for old hook files.
 """
-import datetime, json, os, sys, time
+import datetime, hashlib, json, os, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -34,6 +34,7 @@ import datetime, json, os, sys, time
 # [(up_to_tokens, prices), ..., (None, prices)]. Unknown models use `default_model`.
 PRICES = {
     'claude-fable-5-2':  [(None, (8.00, 10.00, 16.00, 0.20))],
+    'claude-fable-5-1':  [(None, (10.00, 12.50, 20.00, 0.25))],
     'claude-opus-5-5':   [(None, (4.00, 5.00, 8.00, 0.20))],
     'claude-sonnet-5-5': [(None, (2.00, 2.50, 4.00, 0.10))],
     'claude-haiku-5-5':  [(100_000, (0.10, 0.125, 0.20, 0.01)), (None, (0.50, 0.625, 1.00, 0.05))],
@@ -48,6 +49,8 @@ DEFAULTS = {
     'min_context_tokens': 30000,   # never hint below this
     'reset_ratio': 0.5,         # context fell below this share of the last hint -> it was compacted, hint anew
     'miss_rate_min_calls': 10,  # measure the miss rate only after this many model calls; no hint before
+    'on_hint': 'remind',        # 'remind': show the hint, the message goes on; 'block': stop the message once, resend to go on
+    'block_on': 'any_hint',     # with on_hint=block: 'any_hint', or 'cache_expired' (only after idle longer than the TTL)
     'show_to': 'auto',          # 'user' (systemMessage), 'model' (additionalContext), 'both'; auto = both, model in Projects
     'surface': 'auto',          # 'cli' (/clear, /compact) or 'project' (new thread only); auto = detect
     'default_model': 'claude-opus-5-5',  # prices used when the transcript names no known model
@@ -365,7 +368,7 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     line = (f'{where} {"est" if est else "measured"} C={c} S={S} miss={miss:.3f} ttl={ttl} pause={pause:.0f}m '
             f'model={model} stay=${stay:.4f} fresh=${fresh:.4f} unsized={st.get("unsized", 0)} hint={int(go)}')
     if not go: return None, line
-    st['hinted_c'], st['hinted_at'] = c, now
+    st['hinted_c'], st['hinted_at'], st['hint_cold'] = c, now, pause > ttl
     cold = f'The cache expired ({int(pause)} min idle, TTL {ttl} min), so this turn re-writes it. ' if pause > ttl else ''
     if est:
         how = (f'ESTIMATE from your settings, no transcript here: {S:,} start tokens + counted characters / '
@@ -403,6 +406,20 @@ def diet_nudge(ev, st, s, chars):
             f'{s["search_tool"]}; keep chat replies under {s["long_output_chars"]} characters with a file link for the rest.')
 
 
+BLOCK_TAIL = ' Your message was not sent (setting on_hint=block). Send it again to continue in this session.'
+
+
+def prompt_hash(p):
+    return hashlib.sha256(str(p or '').strip().encode('utf-8', 'ignore')).hexdigest()[:16]
+
+
+def should_block(s, st):
+    """Block only when asked to; with block_on=cache_expired, only when this hint found the cache expired."""
+    if s.get('on_hint') != 'block': return False
+    if s.get('block_on') == 'cache_expired': return bool(st.get('hint_cold'))
+    return True
+
+
 def main():
     try:
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
@@ -437,7 +454,11 @@ def main():
         s = load_settings()
         st['prev_last'] = st.get('last')
         tally(st, measure_size(ev.get('prompt'), s), now)
+        ph = prompt_hash(ev.get('prompt'))
+        resent = st.pop('blocked_hash', None) == ph     # the message we stopped, sent again: let it through
         msg, line = decide(ev, s, now=now, state=st)
+        block = bool(msg) and not resent and should_block(s, st)
+        if block: st['blocked_hash'] = ph
         save_state(sid, st)
         if s.get('log_file'):
             try:
@@ -445,6 +466,9 @@ def main():
                     f.write(time.strftime('%Y-%m-%dT%H:%M:%SZ ', time.gmtime()) + line + '\n')
             except OSError: pass
         if not msg: return
+        if block:
+            print(json.dumps({'decision': 'block', 'reason': msg + BLOCK_TAIL}, ensure_ascii=False))
+            return
         show = s['show_to']
         if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'
         out = {}

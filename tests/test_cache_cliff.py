@@ -244,6 +244,12 @@ class FormulaSettings(unittest.TestCase):
         self.assertIn('hint=0', line)      # not treated as compacted, and not 50k above the last hint
 
 
+class Prices(unittest.TestCase):
+    def test_fable_5_1_from_pricing_page(self):
+        # https://platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-14
+        self.assertEqual(cc.rates('claude-fable-5-1', S), (10.00, 12.50, 20.00, 0.25))
+
+
 class Settings(unittest.TestCase):
     def test_env_and_plugin_options(self):
         s = cc.load_settings({'CLAUDE_PLUGIN_OPTION_STEPS_AHEAD': '25', 'CACHE_CLIFF_SHOW_TO': 'user',
