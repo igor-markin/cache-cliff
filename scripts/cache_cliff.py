@@ -451,11 +451,11 @@ ENUMS = {'on_hint': ['remind', 'strict'], 'strict_on': ['any_hint', 'cache_expir
          'worker_effort': ['low', 'medium', 'high', 'xhigh', 'max']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
 STATS_PARTS = ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next', 'agents', 'files']
-OLD_NAMES = {'block_on': 'strict_on', 'block_text': 'strict_text'}   # renamed in 0.2.8; old names still work
+OLD_NAMES = {'block_on': 'strict_on', 'block_text': 'strict_text'}   # renamed in 0.2.9; old names still work
 
 
 def _legacy(k, v):
-    """Old setting names and on_hint=block (before 0.2.8) as their new names."""
+    """Old setting names and on_hint=block (before 0.2.9) as their new names."""
     k = OLD_NAMES.get(k, k)
     return k, ('strict' if k == 'on_hint' and v == 'block' else v)
 
