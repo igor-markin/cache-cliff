@@ -104,6 +104,7 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 - `used_tokens` is not live. It stayed at 89,948 in three reads (11:55, 11:58 and 12:03 UTC), and `usage.cost_usd` stayed at 25.82, while the thread added tens of thousands of tokens of tool output. Which moment the 89,948 describes is **not verified**, so it cannot calibrate the estimate.
 - One point, a lower bound, is too few to recalibrate `estimate_start_tokens` or `chars_per_token`. **Not verified.**
 - Hooks in Projects get `model` and `context_window.context_window_size` (1,000,000) in their input, but not the used tokens (payload logged 2026-12-14). Only the thread itself sees `used_tokens`, through `get_session`.
+- The documented live source, the status line input (`context_window.current_usage`, `used_percentage`), is not available there either: a `statusLine` command added to `~/.claude/settings.json` in a Projects thread was not run over three turns (2026-12-14).
 - `PostCompact` gets `compact_summary` ([hooks](https://code.claude.com/docs/en/hooks#postcompact-input)). The plugin now restarts the estimate from that text.
 
 ## Savings replay (14.12, offline, no model calls)
