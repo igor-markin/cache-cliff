@@ -50,7 +50,7 @@ All built-in agents: "Each inherits the parent conversation's permission rules; 
 
 | Agent | What it does | Default model | Tools | CLAUDE.md and git status |
 |---|---|---|---|---|
-| Explore | "file discovery, code search, codebase exploration" | the parent's model; when the parent runs Fable, Opus on subscription, Console or gateway | "includes Bash and MCP tools; excludes Edit, Write, and NotebookEdit" | skipped ("start without your CLAUDE.md files and the git status snapshot") |
+| Explore | "file discovery, code search, codebase exploration"; Claude picks "**quick**", "**medium**" or "**very thorough**" | the parent's model; "When the parent conversation runs Fable, Explore runs on Opus or stays on Fable, based on how you connect": Opus with a Claude subscription, a Console account or an LLM gateway; Fable on Bedrock, Agent Platform, Foundry, Claude Platform on AWS or a Claude apps gateway | "includes Bash and MCP tools; excludes Edit, Write, and NotebookEdit" | skipped ("start without your CLAUDE.md files and the git status snapshot") |
 | Plan | "designing implementation plans" in plan mode | the parent's | same as Explore | skipped |
 | general-purpose | "complex research, multi-step operations, code modifications" | the parent's | "every tool available to subagents" | loaded |
 | claude | catch-all "When a task doesn't fit a more specialized agent"; also the default agent of a background session | "None of its own; follows the model order" | every tool available to subagents | loaded (not stated otherwise) |
@@ -62,3 +62,15 @@ Turning them off:
 - `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1` removes Explore and Plan.
 - A deny rule removes a single agent.
 - `Agent` in `permissions.deny` removes all of them.
+
+## 4. Explore compared with cache-cliff:clean-worker
+
+| | Explore | cache-cliff:clean-worker |
+|---|---|---|
+| Conversation history | none (SA: non-fork) | none |
+| CLAUDE.md, git status | skipped (SA) | CLAUDE.md skipped (`omitClaudeMd: true`); git status snapshot: inherited, not measured |
+| Writes files | no: "excludes Edit, Write, and NotebookEdit" (SA) | yes: its result file only, by its instructions |
+| What reaches the main context | the whole final report (SA: "final report only") | `File: <path>` plus at most 5 lines and 600 characters, checked by cache-cliff at SubagentStop ([formats](formats.md#clean-worker-reply)) |
+| Plugin hooks inside it | yes: "Hooks from settings files, managed policy settings, and plugins also run inside subagents" ([hooks](https://code.claude.com/docs/en/hooks)) | yes, the same |
+
+**Not verified live:** that a running clean-worker gets no git status snapshot, and how many tokens its system prompt takes.
