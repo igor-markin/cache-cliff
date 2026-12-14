@@ -15,8 +15,10 @@
 Prompt caching makes long sessions feel free. They are not:
 
 - **Every step re-reads the whole context.** A cache hit costs 5% of the input price on Opus and Sonnet ([pricing](https://platform.claude.com/docs/en/about-claude/pricing)). That is small per token and large per 300k tokens.
-- **The cache is never hit 100%.** In one real project we measured **2.1%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
+- **The cache is never hit 100%.** In one real session (Opus 5.5) we measured **1.2%** of the context re-written on each step, at **2×** the input price. Your share differs; the plugin measures it from your own session.
 - **The cache expires.** After the TTL (5 minutes by default, or 1 hour), your next prompt re-writes *everything* at 1.25× or 2× ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
+
+**What it would have saved.** Replayed over the author's 1,026 real Claude Code sessions (list prices, offline, no model calls), following every hint would have saved **$199.64**: **23.1%** of the spend after the first hint and 3.8% of all spend. By model: Opus 5.5 20.8%, Sonnet 5.5 26.6%, Haiku 5.5 53.8%. Models without plugin prices are not counted. This is a replay of "if the hint had been followed"; a fresh session may need a different number of steps ([method and caveats](docs/evidence.md#savings-replay-1412-offline-no-model-calls)).
 
 So past a certain size, the cheapest next step is to write a short handoff and start fresh. Nobody computes that point by hand. cache-cliff does it on every prompt.
 
@@ -42,17 +44,21 @@ That's it. No dependencies, no API keys, no network.
 When staying is more expensive than moving, you get one line, once:
 
 ```text
-🧗 cache-cliff: Each step re-reads 312,480 tokens (measured from this session, cache miss 2.3%).
-Your next 10 steps (setting steps_ahead) cost $1.19 here vs $0.40 in a fresh session of 31,200 + 4,000
-handoff tokens (Anthropic list prices, claude-opus-5-5). If the task is long: finish the current action,
-write a short handoff (done / left / key files), then /clear and paste it — or /compact.
+🧗 cache-cliff: The cache expired (137 min idle, TTL 60 min), so this turn re-writes it. Each step re-reads
+283,379 tokens (measured from this session, cache miss 1.2%, 70.8% of the 400,000 tokens where Claude Code
+compacts (auto)). Your next 10 steps (setting steps_ahead) cost $3.02 here vs $0.91 in a fresh session of
+81,072 + 4,000 handoff tokens (Anthropic list prices, claude-opus-5-5). If the task is long: finish the
+current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact.
+The /cache-cliff:handoff command writes it for you. Short task left? Just finish here.
 ```
+
+This is the hint the current code prints for a real session (Opus 5.5, 2026-10-12), replayed offline. In that session the next step after the idle break cost $2.30 instead of $0.17 ([data and method](docs/evidence.md#hero-image-2026-12-14)).
 
 Every number in the hint is measured from your session, taken from Anthropic's published prices, or one of your settings. Nothing is rounded or guessed.
 
 The hint also shows how much of the model's context window the session uses and whether the cache is still warm (minutes left of its TTL). After an idle break it tells you the cache has expired, because that turn re-writes the whole context anyway. Window sizes come from Anthropic's [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) (setting `context_windows`).
 
-**After every reply** you get one line (setting `stats_line`, on by default):
+**After every reply** you get one line (setting `stats_line`, on by default; illustrative numbers):
 
 > Shown in the Claude Code CLI. As of 2026-12-14 it is not visible in claude.ai project threads ([evidence](docs/evidence.md#stats-line)).
 
@@ -71,7 +77,7 @@ The hint also shows how much of the model's context window the session uses and 
 "statusLine": { "type": "command", "command": "python3 ~/.claude/plugins/marketplaces/cache-cliff/scripts/cache_cliff.py statusline" }
 ```
 
-It shows: `🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $1.19 here, $0.40 fresh`. The window size comes from Claude Code's own status line data.
+It shows (illustrative numbers): `🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · next 10: $1.19 here, $0.40 fresh`. The window size comes from Claude Code's own status line data.
 
 **Want a hard stop instead of a reminder?** Set `on_hint` to `block`. The message that triggers the hint is not sent; Claude Code shows the hint and your original message, and Claude sees neither. Send the same message again to continue in this session, or start fresh. Each hint blocks at most once. With `block_on: cache_expired` it blocks only when the cache expired after an idle break. This uses the documented `UserPromptSubmit` block ([hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)). Claude Code runs this hook for some messages you did not type too: scheduled tasks, `/loop`, background subagents reporting back and messages from other sessions. A block stops such a message once as well, so keep `remind` if you rely on them.
 

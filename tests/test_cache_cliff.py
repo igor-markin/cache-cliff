@@ -2,6 +2,10 @@
 import json, os, re, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+# Run the same inside a Claude Code session (cloud, Projects) as in CI: the plugin reads
+# CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_AUTO_COMPACT_WINDOW and its own options from the environment.
+for _k in [k for k in os.environ if k.startswith(('CACHE_CLIFF_', 'CLAUDE_PLUGIN_OPTION_', 'CLAUDE_CODE_'))]:
+    del os.environ[_k]
 import cache_cliff as cc
 os.chdir(tempfile.mkdtemp())   # files the tests create never land in the repo
 
