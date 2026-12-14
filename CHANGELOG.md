@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- `on_hint: block` stops the message that triggers a hint, once, and shows the hint with your original message; resend it to continue. `block_on: cache_expired` blocks only when the cache expired after an idle break. Default stays `remind`.
+- Price for Claude Fable 5.1 (input $10, 5m write $12.50, 1h write $20, cache hit $0.25 per MTok, from the pricing page, checked 2026-12-14).
+
 ## [0.2.1] — unreleased
 
 Every number in the plugin is now documented by Anthropic, measured from your session, or your own setting. Nothing is rounded or guessed.

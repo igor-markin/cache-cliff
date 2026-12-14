@@ -52,6 +52,8 @@ Every number in the hint is measured from your session, taken from Anthropic's p
 
 After an idle break it also tells you the cache has gone cold, because that turn re-writes the whole context anyway.
 
+**Want a hard stop instead of a reminder?** Set `on_hint` to `block`. The message that triggers the hint is not sent; Claude Code shows the hint and your original message, and Claude sees neither. Send the same message again to continue in this session, or start fresh. Each hint blocks at most once. With `block_on: cache_expired` it blocks only when the cache expired after an idle break. This uses the documented `UserPromptSubmit` block ([hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)). Claude Code runs this hook for some messages you did not type too: scheduled tasks, `/loop`, background subagents reporting back and messages from other sessions. A block stops such a message once as well, so keep `remind` if you rely on them.
+
 ## Where it works
 
 | Surface | How `C` is known | What the hint suggests |
@@ -140,6 +142,8 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `remind_every_tokens` | `50000` | hint again only after this much growth |
 | `min_context_tokens` | `30000` | stay quiet below this |
 | `reset_ratio` | `0.5` | context below this share of the last hint means it was compacted: hint anew |
+| `on_hint` | `remind` | `remind`: show the hint, the message goes on; `block`: stop that message once, resend to continue |
+| `block_on` | `any_hint` | with `on_hint: block`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
 | `estimate_without_transcript` | `false` | Projects: estimate `C` from counted characters; the hint says ESTIMATE |

@@ -104,3 +104,46 @@ class Sessions(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Block(unittest.TestCase):
+    """on_hint=block through the real hook command, as Claude Code runs it."""
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, 'tests'))
+        from test_cache_cliff import transcript
+        self.home = tempfile.mkdtemp()
+        now = time.time()
+        self.warm = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        self.cold = transcript([(now - 7200 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+
+    def prompt(self, path, text, env, sid='s1'):
+        out = run("UserPromptSubmit", {"session_id": sid, "transcript_path": path, "prompt": text,
+                                       'hook_event_name': 'UserPromptSubmit'}, self.home, env)[0].stdout
+        return json.loads(out) if out.strip() else {}
+
+    def test_remind_is_default(self):
+        o = self.prompt(self.warm, 'next step', {})
+        self.assertNotIn('decision', o)
+        self.assertIn('cache-cliff', o['systemMessage'])
+
+    def test_block_then_resend_passes(self):
+        env = {'CACHE_CLIFF_ON_HINT': 'block'}
+        o = self.prompt(self.warm, 'next step', env)
+        self.assertEqual(o['decision'], 'block')
+        self.assertIn('Send it again', o['reason'])
+        self.assertNotIn('hookSpecificOutput', o)          # Claude does not see the blocked message
+        self.assertEqual(self.prompt(self.warm, 'next step', env), {})   # resend passes, no second hint
+
+    def test_blocks_once_per_hint(self):
+        env = {'CACHE_CLIFF_ON_HINT': 'block'}
+        self.assertEqual(self.prompt(self.warm, 'first', env)['decision'], 'block')
+        self.assertEqual(self.prompt(self.warm, 'something else', env), {})
+
+    def test_cache_expired_only(self):
+        env = {'CACHE_CLIFF_ON_HINT': 'block', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired'}
+        warm = self.prompt(self.warm, 'next step', env, sid='w')
+        self.assertNotIn('decision', warm)                 # warm cache: only the reminder
+        self.assertIn('cache-cliff', warm['systemMessage'])
+        cold = self.prompt(self.cold, 'next step', env, sid='c')
+        self.assertEqual(cold['decision'], 'block')
+        self.assertIn('cache expired', cold['reason'])
