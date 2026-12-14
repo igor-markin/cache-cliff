@@ -156,3 +156,10 @@ Limits of the method:
 - The samples come from one person's sessions.
 
 Use these ratios to set the character thresholds per language. For example, `long_output_chars: 3000` is about 1,300 tokens of Russian and about 2,200 tokens of Hebrew.
+
+## README hero image (2026-12-14)
+
+- **Background:** generated with Gemini (no text or numbers in it). Every number, the chart and the hint line were drawn on top from data.
+- **Data:** one real Claude Code session (`7c06cf89`, Claude Opus 5.5, 2026-10-12), steps 155–194, cost per step from each call's `usage` at Anthropic list prices. Measured: 283,379 tokens at step 184; step 185 cost $2.30 vs $0.17 for step 184 after a 137-minute idle (cache TTL 60 min).
+- **Replay, not a live hint:** the hint line and "$3.02 here vs $0.91 fresh" are what the current `fmt_hint` prints for these measured numbers. The fresh-session line (dashed) is the savings replay's estimate; the user did not switch in that session.
+

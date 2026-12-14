@@ -1,4 +1,4 @@
-![cache-cliff: know when your Claude Code session costs more than starting fresh](assets/banner.svg)
+![cache-cliff: know when a fresh Claude Code session is cheaper. Replayed on a real Claude Opus 5.5 session: 283,379 tokens re-read on every step; one step after the cache expired cost $2.30 vs $0.17; next 10 steps $3.02 here vs $0.91 fresh (-70%).](assets/hero.webp)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
