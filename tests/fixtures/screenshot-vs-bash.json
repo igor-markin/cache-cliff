@@ -1,0 +1,72 @@
+{
+ "description": "Screenshot read does not nudge, big Bash output does",
+ "source": "synthetic, shaped like the 14.12 recorded payloads",
+ "env": {},
+ "transcript": null,
+ "events": [
+  {
+   "event": "SessionStart",
+   "payload": {
+    "session_id": "fixture",
+    "transcript_path": "",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "payload": {
+    "session_id": "fixture",
+    "transcript_path": "",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Read",
+    "tool_input": {
+     "file_path": {
+      "__chars__": 40
+     }
+    },
+    "tool_response": {
+     "type": "image",
+     "file": {
+      "base64": {
+       "__png__": [
+        2520,
+        1469
+       ]
+      },
+      "type": "image/png"
+     }
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "payload": {
+    "session_id": "fixture",
+    "transcript_path": "",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": {
+      "__chars__": 30
+     }
+    },
+    "tool_response": {
+     "stdout": {
+      "__chars__": 40000
+     }
+    }
+   }
+  }
+ ],
+ "expect": {
+  "nudges": 1,
+  "rules": 1,
+  "contains": [
+   "Bash result"
+  ],
+  "not_contains": [
+   "Read result"
+  ]
+ }
+}

@@ -26,7 +26,7 @@ S = dict(cc.DEFAULTS)
 
 
 class Formula(unittest.TestCase):
-    P = cc.PRICES['claude-opus-5-5']
+    P = cc.PRICES['claude-opus-5-5'][0][1]
 
     def test_small_context_stays(self):
         stay, fresh = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 1, self.P)
@@ -81,32 +81,48 @@ class Hook(unittest.TestCase):
 
 class Projects(unittest.TestCase):
     ENV = {'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}
+    EST = dict(S, estimate_without_transcript=True, chars_per_token=3.0, fresh_start_tokens=60_000)
 
     def test_detects_projects(self):
         self.assertEqual(cc.surface(S, self.ENV), 'project')
         self.assertEqual(cc.surface(S, {}), 'cli')
         self.assertEqual(cc.surface(dict(S, surface='project'), {}), 'project')
 
-    def test_estimates_without_transcript_and_says_new_thread(self):
+    def test_no_estimate_by_default(self):
+        st = {'chars': 900_000}
+        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p0'}, S, state=st, env=self.ENV)
+        self.assertIsNone(msg)
+        self.assertIn('estimate off', line)
+
+    def test_estimate_needs_your_calibration(self):
+        st = {'chars': 900_000}
+        line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=True), state=st, env=self.ENV)[1]
+        self.assertIn('needs chars_per_token and fresh_start_tokens', line)
+
+    def test_estimate_is_labelled_and_says_new_thread(self):
         now = time.time()
-        st = {'chars': 900_000, 'prev_last': now - 60}     # ~300k tokens counted by the tool/stop hooks
-        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p'}, S, now=now, state=st, env=self.ENV)
+        st = {'chars': 900_000, 'image_tokens': 4770, 'unsized': 1, 'prev_last': now - 60}
+        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p'}, self.EST, now=now, state=st, env=self.ENV)
         self.assertIn('project est', line)
-        self.assertIn('C=360000', line)
-        self.assertIsNotNone(msg)
+        self.assertIn('C=364770', line)            # 60,000 + 900,000 / 3 + 4,770
         self.assertIn('new thread', msg)
         self.assertNotIn('/compact', msg)
-        self.assertIn('estimated', msg)
+        self.assertIn('ESTIMATE', msg)
+        self.assertIn('1 attachment(s) of unknown size not included', msg)
+        self.assertNotIn('~', msg)
 
     def test_quiet_when_small(self):
         st = {'chars': 30_000}
-        self.assertIsNone(cc.decide({'session_id': 'q'}, S, state=st, env=self.ENV)[0])
+        self.assertIsNone(cc.decide({'session_id': 'q'}, self.EST, state=st, env=self.ENV)[0])
 
-    def test_cli_message_keeps_compact(self):
+    def test_cli_message_keeps_compact_and_exact_numbers(self):
         now = time.time()
         path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
         msg = cc.decide({'transcript_path': path, 'session_id': 'r'}, S, now=now, state={}, env={})[0]
         self.assertIn('/compact', msg)
+        self.assertIn('355,000 tokens', msg)
+        self.assertIn('measured from this session', msg)
+        self.assertNotIn('~', msg)
 
 
 class OutputDiet(unittest.TestCase):
@@ -122,7 +138,7 @@ class OutputDiet(unittest.TestCase):
         st = {'chars': 50_000}
         ev = {'tool_name': 'Bash'}
         self.assertIsNone(cc.diet_nudge(ev, st, S, 5_000))
-        self.assertIn('~50k', cc.diet_nudge(ev, st, S, 50_000))
+        self.assertIn('50,000 characters', cc.diet_nudge(ev, st, S, 50_000))
         st['chars'] += 50_000
         self.assertIsNone(cc.diet_nudge(ev, st, S, 50_000))
         st['chars'] += 60_000
@@ -137,6 +153,95 @@ class OutputDiet(unittest.TestCase):
                               'CLAUDE_PROJECT_DIR': '/nonexistent'})
         self.assertFalse(s['output_diet'])
         self.assertEqual(s['diet_ignore_tools'], ['Read', 'Glob'])
+
+
+class Sizes(unittest.TestCase):
+    """Image numbers are Anthropic's: https://platform.claude.com/docs/en/build-with-claude/vision
+    and the reference resized_size() in .../vision-coordinates."""
+    B64 = 'iVBORw0KGgo' + 'A' * 444_000      # a PNG signature with an unreadable header
+
+    @staticmethod
+    def png(w, h):
+        import base64, struct
+        head = b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+        return base64.b64encode(head + b'\0' * 6000).decode()
+
+    def test_doc_table_high_resolution_tier(self):
+        for (w, h), tokens in {(200, 200): 64, (1000, 1000): 1296, (1092, 1092): 1521, (1920, 1080): 2691,
+                               (2000, 1500): 3888, (3840, 2160): 4784}.items():
+            self.assertEqual(cc.image_tokens(self.png(w, h)), tokens, (w, h))
+        self.assertEqual(cc.resized_size(3840, 2160), (2576, 1449))
+
+    def test_doc_table_standard_tier(self):
+        std = dict(S, image_max_edge=1568, image_max_visual_tokens=1568)
+        self.assertEqual(cc.resized_size(1920, 1080, std), (1456, 819))
+        self.assertEqual(cc.resized_size(1075, 1520, std), (924, 1307))       # the doc's A4 example
+        self.assertEqual(cc.image_tokens(self.png(1920, 1080), std), 1560)
+        self.assertEqual(cc.image_tokens(self.png(2000, 1500), std), 1564)
+
+    def test_measured_session_sizes(self):
+        # 14.12 on Igor's Mac: a 2940x1714 screenshot arrived as 2520x1469 and grew the context by 4,974 tokens
+        # (incl. the tool_result wrapper); the rule gives 4,770. A 1024x1024 icon: rule 1,369, measured 1,886.
+        self.assertEqual(cc.resized_size(2940, 1714), (2520, 1469))
+        self.assertEqual(cc.image_tokens(self.png(2520, 1469)), 4770)
+        self.assertEqual(cc.image_tokens(self.png(1024, 1024)), 1369)
+
+    def test_patch_is_a_setting(self):
+        self.assertEqual(cc.visual_tokens(56, 56, dict(S, image_patch_px=14)), 16)
+
+    def test_images_never_count_as_text(self):
+        m = cc.measure_size([{'type': 'text', 'text': 'hi'}, {'type': 'image', 'source': {'data': self.png(200, 200)}}])
+        self.assertEqual(m, (len('type') + len('text') + len('text') + 2, 64, 0))
+        self.assertEqual(cc.size({'type': 'image', 'source': {'data': self.B64}}), 0)
+
+    def test_unknown_attachments_are_counted_apart(self):
+        self.assertEqual(cc.measure_size(self.B64)[1:], (0, 1))              # unreadable PNG header
+        self.assertEqual(cc.measure_size('JVBERi0xLjcK' + 'A' * 5000), (0, 0, 1))   # PDF
+
+    def test_detection_by_signature_only(self):
+        self.assertIsNone(cc.attachment_kind('A' * 10_000))                 # long base64-like text is text
+        self.assertEqual(cc.attachment_kind('/9j/4AAQSkZJRgABAQ'), 'jpeg')
+        text = 'line of log output\n' * 5000
+        self.assertEqual(cc.size(text), len(text))
+
+    def test_screenshot_read_does_not_nudge(self):
+        ev = {'tool_name': 'Read'}
+        self.assertIsNone(cc.diet_nudge(ev, {'chars': 0}, S, cc.size({'type': 'image', 'file': {'base64': self.B64}})))
+
+
+class FormulaSettings(unittest.TestCase):
+    def test_haiku_prompt_tiers(self):
+        self.assertEqual(cc.rates('claude-haiku-5-5', S, 100_000), (0.10, 0.125, 0.20, 0.01))
+        self.assertEqual(cc.rates('claude-haiku-5-5', S, 100_001), (0.50, 0.625, 1.00, 0.05))
+        self.assertEqual(cc.rates('x', dict(S, prices={'x': [1, 2, 3, 4]})), (1, 2, 3, 4))
+        self.assertEqual(cc.rates('x', dict(S, prices={'x': [[10, [1, 2, 3, 4]], [None, [5, 6, 7, 8]]]}), 11), (5, 6, 7, 8))
+
+    def test_tiers_price_each_side(self):
+        hi, lo = cc.rates('claude-haiku-5-5', S, 300_000), cc.rates('claude-haiku-5-5', S, 34_000)
+        stay, fresh = cc.costs(300_000, 30_000, 4000, 10, 0.02, 5, 1, hi, lo)
+        self.assertAlmostEqual(fresh, cc._side(34_000, 10, 0.02, 5, True, lo))
+        self.assertAlmostEqual(stay, cc._side(300_000, 10, 0.02, 5, False, hi))
+
+    def test_multiplier_scales_both(self):
+        p = cc.PRICES['claude-opus-5-5'][0][1]
+        a, b = cc.costs(200_000, 30_000, 4000, 10, 0.02, 5, 1, p)
+        x, y = cc.costs(200_000, 30_000, 4000, 10, 0.02, 5, 1, p, mult=1.1)
+        self.assertAlmostEqual(x, a * 1.1)
+        self.assertAlmostEqual(y, b * 1.1)
+
+    def test_no_hint_until_miss_is_measured(self):
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 100_000, 1000) for i in range(5)])
+        msg, line = cc.decide({'transcript_path': path, 'session_id': 'm'}, S, now=now, state={})
+        self.assertIsNone(msg)
+        self.assertIn('waiting for 10 calls', line)
+
+    def test_reset_ratio(self):
+        st = {'chars': 300_000, 'hinted_c': 1_000_000}
+        est = dict(S, estimate_without_transcript=True, chars_per_token=3.0, fresh_start_tokens=60_000,
+                   reset_ratio=0.01, min_context_tokens=1)
+        line = cc.decide({'session_id': 'g'}, est, state=st, env={'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'})[1]
+        self.assertIn('hint=0', line)      # not treated as compacted, and not 50k above the last hint
 
 
 class Settings(unittest.TestCase):
