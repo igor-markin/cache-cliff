@@ -60,7 +60,7 @@ The hint also shows how much of the model's context window the session uses and 
 
 **After every reply** you get one line (setting `stats_line`, on by default; illustrative numbers):
 
-> Shown in the Claude Code CLI. As of 2026-12-14 it is not visible in claude.ai project threads ([evidence](docs/evidence.md#stats-line)).
+> Shown in the Claude Code CLI. In claude.ai project threads there is no transcript: the line is an estimate marked `ESTIMATE (no transcript)` (setting `estimate_without_transcript`). Before this fix it was not shown there at all; whether Projects renders it is not verified yet ([evidence](docs/evidence.md#stats-line)).
 
 ```text
 🧗 286,884 tokens · compacts at 400,000 (auto), 72% used · window 1,000,000 · cache warm until 13:10 · this turn $0.97 · session $43.18 · subagents 3 (2 cache-cliff:clean-worker, 1 Explore) $0.21 · next 10: $0.76 here / $1.37 fresh
@@ -220,6 +220,15 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `diet_ignore_tools` | `[]` | tools never nudged, e.g. `["Read"]`; env: comma-separated |
 | `diet_rule` | see [formats](docs/formats.md#output-diet-rule) | the session-start rule; `{long}` and `{search}` are filled in |
 | `worker_note` | see [formats](docs/formats.md#output-diet-rule) | added to the rule to mention `cache-cliff:clean-worker`; `{work}` is filled in; empty = not mentioned |
+| `worker_model_rule` | see [subagents](docs/subagents.md#clean-worker-model) | added after `worker_note`: how Claude picks the clean-worker model by difficulty; `{min}`, `{max}`, `{default}` are filled in; empty = no rule (the range still applies) |
+| `worker_model_default` | `sonnet` | clean-worker model when the caller names none (`haiku`, `sonnet`, `opus`, `fable`); empty = the caller's model |
+| `worker_model_min`, `worker_model_max` | `haiku`, `opus` | the cheapest and the most expensive model clean-worker may run on; a call outside the range (or with no model while a default is set) is denied once with the model to use, so Claude calls again with it |
+| `worker_bash` | `false` | let `cache-cliff:clean-worker` run Bash. Off: every Bash call inside it is denied (`worker_bash_text`). On: commands that send data out are still denied (`worker_net_text`): curl/wget uploads and non-GET methods, `gh` writes, `git push`, ssh/scp/nc, rsync to a remote host |
+| `worker_bash_text`, `worker_net_text` | see [subagents](docs/subagents.md#clean-worker-bash) | the reasons Claude is given when clean-worker Bash is denied; `{why}` names the command part |
+| `worker_rules_file` | empty | a text file whose rules are added to every clean-worker task at SubagentStart; relative = under the project; empty = none. Example: [examples/worker-rules.md](examples/worker-rules.md) |
+| `worker_rules_max_chars` | `4000` | a longer rules file is cut here, with a note |
+| `worker_rules_text`, `worker_rules_cut_text`, `worker_rules_missing_text` | see [subagents](docs/subagents.md#clean-worker-rules) | how the rules are added; the note when they are cut; the note when the file cannot be read |
+| `worker_model_text` | see [subagents](docs/subagents.md#clean-worker-model) | what Claude is told when its clean-worker model is outside the range; `{used}`, `{asked}`, `{min}`, `{max}`, `{default}` are filled in |
 | `default_model` | `claude-opus-5-5` | price table for unknown models |
 | `prices` | — | add or override models: `{"id": [input, w5m, w1h, hit]}` or tiers `{"id": [[100000, [..]], [null, [..]]]}` |
 | `price_multiplier` | `1.0` | e.g. `1.1` for US-only inference |

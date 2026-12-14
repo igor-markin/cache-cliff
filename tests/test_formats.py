@@ -82,7 +82,10 @@ class Golden(unittest.TestCase):
             'path in the chat. For long command output, redirect it to a file and read only the lines you need with the '
             'Grep tool (ripgrep) or rg. Read a document in full only when its exact content matters. For a self-contained '
             'task with a long result, you can delegate it to the cache-cliff:clean-worker agent: give it the whole task '
-            'and the work folder .claude/cache-cliff/work; it returns only a file path and a short summary.')
+            'and the work folder .claude/cache-cliff/work; it returns only a file path and a short summary. Choose its '
+            'model by difficulty with the Agent tool\'s model parameter: haiku to find, extract, reformat or count; '
+            'sonnet for research, reviews, analysis and ordinary code; opus for architecture, hard reasoning and disputed decisions. '
+            'cache-cliff keeps the choice between haiku and opus and uses sonnet when you name none.')
         self.assertEqual(cc.text(S, 'block_text'),
             ' Your message was not sent (setting on_hint=block). Send it again to continue in this session.')
 
@@ -120,7 +123,7 @@ class RuntimeCheck(unittest.TestCase):
 # Functions allowed to build text with f-strings, and why. Everything else must call a formatter.
 ALLOWED = {
     'formatter': {'hook_output_problems', 'fmt_hint', 'fmt_nudge', 'fmt_trim_marker', 'fmt_stats', 'fmt_status', 'fmt_money', 'fmt_settings_report', 'checked'},
-    'validator message': {'validate_doc', 'check_reply', 'check_handoff_reply', 'config_problems', 'load_settings_sources'},
+    'validator message': {'validate_doc', 'check_reply', 'check_handoff_reply', 'net_write', 'config_problems', 'load_settings_sources'},
     'file name or path': {'handoff_path', 'worker_path', 'template_path', 'doc_kind', 'handoff_prompt', 'trim_output'},
 }
 

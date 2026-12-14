@@ -93,7 +93,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 
 ## Stats line
 
-One line after each reply, shown only to you (`systemMessage` of the Stop hook). Shown in the Claude Code CLI; as of 2026-12-14 it is not visible in claude.ai project threads ([evidence](evidence.md#stats-line)).
+One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Whether Projects renders it is not verified ([evidence](evidence.md#stats-line)).
 
 ```text
 {prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
@@ -107,6 +107,7 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 |---|---|
 | `prefix` | `🧗 ` |
 | `context` | `{tokens} tokens` |
+| `estimate` | `ESTIMATE (no transcript) ` (only without a transcript) |
 | `compacts` | ` · compacts at {compact}{source}, {pct} used` |
 | `compacts_source` | ` ({source})`, left out when the source is the window |
 | `compact_off` | ` · window {compact}, {pct} used (auto-compact off)` |

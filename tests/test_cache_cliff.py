@@ -142,7 +142,7 @@ class OutputDiet(unittest.TestCase):
 
     def test_custom_rule(self):
         self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files over {long}.', worker_note='')), 'Files over 3000.')
-        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files.', worker_note=' Agent {work}.')), 'Files. Agent .claude/cache-cliff/work.')
+        self.assertEqual(cc.diet_rule(dict(S, diet_rule='Files.', worker_note=' Agent {work}.', worker_model_rule='')), 'Files. Agent .claude/cache-cliff/work.')
 
     def test_nudge_big_output_once_then_rate_limited(self):
         st = {'chars': 50_000}
@@ -715,3 +715,125 @@ class EstimateModel(unittest.TestCase):
         self.assertEqual(st['model'], 'claude-haiku-5-5')
         cc.remember_model({}, st)
         self.assertEqual(st['model'], 'claude-haiku-5-5')
+
+
+class WorkerModel(unittest.TestCase):
+    def ev(self, model=None, agent='cache-cliff:clean-worker'):
+        ti = {'subagent_type': agent, 'prompt': 'x', 'description': 'd'}
+        if model is not None: ti['model'] = model
+        return {'tool_name': 'Agent', 'tool_input': ti}
+
+    def test_default_when_none_named(self):
+        upd, asked, used = cc.worker_model(self.ev(), S)
+        self.assertEqual((upd['model'], asked, used), ('sonnet', '', 'sonnet'))
+        self.assertEqual(upd['prompt'], 'x')
+
+    def test_clamped_to_range(self):
+        s = dict(S, worker_model_min='sonnet', worker_model_max='sonnet')
+        self.assertEqual(cc.worker_model(self.ev('haiku'), s)[0]['model'], 'sonnet')
+        self.assertEqual(cc.worker_model(self.ev('fable'), S)[0]['model'], 'opus')
+        self.assertEqual(cc.worker_model(self.ev('claude-fable-5-2'), S)[2], 'opus')
+
+    def test_in_range_and_other_agents_untouched(self):
+        self.assertIsNone(cc.worker_model(self.ev('haiku'), S)[0])
+        self.assertIsNone(cc.worker_model(self.ev('opus'), S)[0])
+        self.assertEqual(cc.worker_model(self.ev('fable', agent='Explore'), S), (None, None, None))
+        self.assertIsNone(cc.worker_model(self.ev(), dict(S, worker_model_default=''))[0])   # caller's model
+
+    def test_reversed_range_and_output_shape(self):
+        self.assertEqual(cc.worker_model_range(dict(S, worker_model_min='opus', worker_model_max='haiku')), ('haiku', 'opus'))
+        upd = cc.worker_model(self.ev(), S)[0]
+        out = {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'updatedInput': upd}}
+        self.assertIsNone(cc.hook_output_problems('PreToolUse', out))
+        self.assertIsNotNone(cc.hook_output_problems('PreToolUse', {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'updatedInput': {}}}))
+
+    def test_rule_names_the_range(self):
+        r = cc.diet_rule(dict(S, worker_model_min='sonnet', worker_model_default='opus'))
+        self.assertIn('between sonnet and opus and uses opus', r)
+        self.assertNotIn('Choose its model', cc.diet_rule(dict(S, worker_note='')))
+
+
+class StatsWithoutTranscript(unittest.TestCase):
+    """Claude Projects threads have no transcript; the stats line used to return None there (measured 14.12)."""
+    def test_estimated_line(self):
+        now = 1797244800.0
+        line = cc.stats_line({'transcript_path': ''}, S, {'chars': 22000, 'last': now}, now=now, env={})
+        self.assertRegex(line, r'^🧗 ESTIMATE \(no transcript\) 102,866 tokens · cache warm until \d\d:\d\d · '
+                               r'next 10: \$0\.28 here / \$0\.61 fresh$')
+        self.assertNotIn('this turn', line)
+        self.assertNotIn('session', line)
+
+    def test_off_or_nothing_counted(self):
+        ev, now = {'transcript_path': ''}, 1797244800.0
+        self.assertIsNone(cc.stats_line(ev, dict(S, estimate_without_transcript=False), {'chars': 22000}, now=now, env={}))
+        self.assertIsNone(cc.stats_line(ev, S, {}, now=now, env={}))
+        self.assertIsNone(cc.stats_line(ev, dict(S, stats_line=False), {'chars': 22000}, now=now, env={}))
+
+
+class WorkerModelVerdict(unittest.TestCase):
+    def test_deny_names_the_model_then_gives_up(self):
+        st = {}
+        ev = {'tool_input': {'subagent_type': 'cache-cliff:clean-worker', 'model': 'fable'}}
+        for _ in range(S['validate_retries']):
+            out = cc.worker_model_verdict(*cc.worker_model(ev, S), S, st)
+            h = out['hookSpecificOutput']
+            self.assertEqual(h['permissionDecision'], 'deny')
+            self.assertIn('again with model "opus"', h['permissionDecisionReason'])
+            self.assertIsNone(cc.hook_output_problems('PreToolUse', out))
+        self.assertIsNone(cc.worker_model_verdict(*cc.worker_model(ev, S), S, st))   # given up: goes through
+
+    def test_in_range_passes_and_resets(self):
+        st = {'retries': {'model-fable': 3, 'reply-x': 1}}
+        ev = {'tool_input': {'subagent_type': 'cache-cliff:clean-worker', 'model': 'opus'}}
+        self.assertIsNone(cc.worker_model_verdict(*cc.worker_model(ev, S), S, st))
+        self.assertEqual(st['retries'], {'reply-x': 1})
+
+
+class WorkerBash(unittest.TestCase):
+    def ev(self, cmd, agent='cache-cliff:clean-worker'):
+        return {'agent_type': agent, 'tool_name': 'Bash', 'tool_input': {'command': cmd}}
+
+    def test_off_by_default(self):
+        out = cc.worker_bash_verdict(self.ev('ls'), S)
+        self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
+        self.assertIn('Bash is off', out['hookSpecificOutput']['permissionDecisionReason'])
+        self.assertIsNone(cc.hook_output_problems('PreToolUse', out))
+        self.assertIsNone(cc.worker_bash_verdict(self.ev('ls', agent='Explore'), S))
+        self.assertIsNone(cc.worker_bash_verdict(dict(self.ev('ls'), agent_type=None), S))   # main conversation
+
+    def test_read_only_allowed_when_on(self):
+        s = dict(S, worker_bash=True)
+        for cmd in ('ls -la', 'grep -rn x . | head', 'curl -s https://example.com', 'curl -X GET https://x',
+                    'gh pr view 3', 'gh api repos/a/b', 'git log --oneline', 'wget -qO- https://x', 'rsync -a src/ dst/'):
+            self.assertIsNone(cc.worker_bash_verdict(self.ev(cmd), s), cmd)
+
+    def test_network_write_denied_even_when_on(self):
+        s = dict(S, worker_bash=True)
+        for cmd in ('curl -X POST https://x', 'curl -XDELETE https://x', 'curl --request=PUT https://x', 'curl -d a=1 https://x',
+                    'curl --data-binary @f https://x', 'curl -F f=@x https://x', 'curl -T f https://x', 'curl --json {} https://x',
+                    'wget --post-data=a https://x', 'wget --method PATCH https://x', 'gh api -X POST repos/a/b',
+                    'gh api repos/a/b -f title=x', 'gh pr create -t x', 'git push origin main', 'ls && git push',
+                    'cat f | nc host 80', 'ssh host ls', 'scp f host:/tmp', 'rsync -a f host:/tmp', 'bash -c "curl -d x https://y"',
+                    'FOO=1 curl -d x https://y', 'sudo curl -X PUT https://y', 'echo "unbalanced', 'eval "$X"'):
+            out = cc.worker_bash_verdict(self.ev(cmd), s)
+            self.assertIsNotNone(out, cmd)
+            self.assertIn('may not send data out', out['hookSpecificOutput']['permissionDecisionReason'])
+
+
+class WorkerRules(unittest.TestCase):
+    def test_rules_file_injected_cut_and_missing(self):
+        d = tempfile.mkdtemp()
+        f = os.path.join(d, 'rules.md')
+        with open(f, 'w') as fh: fh.write('- cite sources\n- send nothing\n')
+        s = dict(S, work_dir=d, worker_rules_file=f)
+        ctx = cc.worker_start({'agent_id': 'r1', 'session_id': 's', 'cwd': d}, s, {})
+        self.assertIn(f'Rules for this task (from {f}):\n- cite sources\n- send nothing', ctx)
+        with open(f, 'w') as fh: fh.write('x' * 5000)
+        r = cc.worker_rules(s, d)
+        self.assertIn('x' * 4000 + '\n(cut at 4000 characters', r)
+        self.assertNotIn('x' * 4001, r)
+        miss = cc.worker_rules(dict(s, worker_rules_file='nope.md'), d)
+        self.assertIn('could not be read', miss)
+        self.assertIn(os.path.join(d, 'nope.md'), miss)
+        self.assertEqual(cc.worker_rules(S, d), '')
+        self.assertTrue(os.path.exists(os.path.join(cc.PLUGIN_ROOT, 'examples', 'worker-rules.md')))

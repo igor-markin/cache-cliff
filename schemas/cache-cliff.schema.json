@@ -301,6 +301,77 @@
       "type": "string",
       "default": " For a self-contained task with a long result, you can delegate it to the cache-cliff:clean-worker agent: give it the whole task and the work folder {work}; it returns only a file path and a short summary."
     },
+    "worker_model_rule": {
+      "type": "string",
+      "default": " Choose its model by difficulty with the Agent tool's model parameter: haiku to find, extract, reformat or count; sonnet for research, reviews, analysis and ordinary code; opus for architecture, hard reasoning and disputed decisions. cache-cliff keeps the choice between {min} and {max} and uses {default} when you name none."
+    },
+    "worker_model_text": {
+      "type": "string",
+      "default": "cache-cliff: call cache-cliff:clean-worker again with model \"{used}\" (you asked for \"{asked}\"; allowed {min} to {max}, default {default}; settings worker_model_*)."
+    },
+    "worker_bash": {
+      "type": "boolean",
+      "default": false
+    },
+    "worker_bash_text": {
+      "type": "string",
+      "default": "cache-cliff: Bash is off for cache-cliff:clean-worker (setting worker_bash). Use Read, Grep, Glob and Write instead."
+    },
+    "worker_net_text": {
+      "type": "string",
+      "default": "cache-cliff: cache-cliff:clean-worker may not send data out of this machine: {why}. Only read-only commands are allowed (setting worker_bash)."
+    },
+    "worker_rules_file": {
+      "type": "string",
+      "default": ""
+    },
+    "worker_rules_max_chars": {
+      "type": "number",
+      "default": 4000
+    },
+    "worker_rules_text": {
+      "type": "string",
+      "default": " Rules for this task (from {path}):\n{rules}"
+    },
+    "worker_rules_cut_text": {
+      "type": "string",
+      "default": "\n(cut at {n} characters, setting worker_rules_max_chars)"
+    },
+    "worker_rules_missing_text": {
+      "type": "string",
+      "default": " cache-cliff: the rules file {path} could not be read ({error}); setting worker_rules_file."
+    },
+    "worker_model_default": {
+      "type": "string",
+      "default": "sonnet",
+      "enum": [
+        "",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ]
+    },
+    "worker_model_min": {
+      "type": "string",
+      "default": "haiku",
+      "enum": [
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ]
+    },
+    "worker_model_max": {
+      "type": "string",
+      "default": "opus",
+      "enum": [
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ]
+    },
     "nudge_text": {
       "type": "string",
       "default": "cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time write long output to a file and read only what you need with {search}; keep chat replies under {long} characters with a file link for the rest."
@@ -348,6 +419,7 @@
       "default": {
         "prefix": "🧗 ",
         "context": "{tokens} tokens",
+        "estimate": "ESTIMATE (no transcript) ",
         "compacts": " · compacts at {compact}{source}, {pct} used",
         "compacts_source": " ({source})",
         "compact_off": " · window {compact}, {pct} used (auto-compact off)",
@@ -371,6 +443,9 @@
           "type": "string"
         },
         "context": {
+          "type": "string"
+        },
+        "estimate": {
           "type": "string"
         },
         "compacts": {
