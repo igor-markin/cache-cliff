@@ -176,11 +176,13 @@ Use these ratios to set the character thresholds per language. For example, `lon
 
 ## Hero image (2026-12-14)
 
-`assets/hero.webp` shows the best "up to" cases of an offline replay (same method as [Savings replay](#savings-replay-1412-offline-no-model-calls), current code, default settings, no model calls) over 1,031 of the author's real sessions, at Anthropic list prices. All three are estimates of "if the hint had been followed":
+`assets/hero.webp` shows the best "up to" cases of an offline replay (same method as [Savings replay](#savings-replay-1412-offline-no-model-calls), current code, default settings, no model calls) over 1,033 of the author's real sessions, at Anthropic list prices. All three are estimates of "if the hint had been followed":
 
 - **Up to −70% on the next 10 steps:** the best single hint, by ratio and by dollars: $3.02 here vs $0.91 in a fresh session (Opus 5.5, 283,379 tokens, after 137 minutes idle; session 7c06cf89, 2026-10-12, also in `assets/hero-data-7c06cf89.csv`).
-- **Up to −52% on one session:** $12.00 → $5.73 of the spend after the first hint (Opus 5.5, 2026-11-08). Only sessions with at least $1 spent after the first hint count, to avoid tiny denominators.
-- **Up to $33.57 saved in one session:** $97.79 → $64.22, −34% (Opus 5.5, 2026-10-19).
+- **Up to −46% on one session:** $35.17 → $18.99 of the spend after the first hint (Sonnet 5.5). Only sessions with at least $1 spent after the first hint count, to avoid tiny denominators. The best Opus 5.5 session is −40% ($6.01 → $3.60).
+- **Up to $32.84 saved in one session:** $89.20 → $56.36 (Opus 5.5).
+- **Recomputed 2026-12-14 on v0.2.4** (`min_saving_pct` 20): 1,033 sessions, 81 with a hint (143 before the threshold). Following every hint saves $151.64, 27.8% of the spend after the first hint (before: $199.64, 23.1%). The 10-step case is unchanged; the session cases were −52% ($12.00 → $5.73, Opus 5.5) and $33.57 ($97.79 → $64.22) without the threshold.
+- **Compaction:** the replay splits each session at its real `compact_boundary` entries. A hint's saving stops at the next compaction, and hints start anew after it, as in the plugin. If the fresh session would have avoided that compaction, its cost stays on both sides, so the saving is understated there.
 - Not used: the cost of one step after the cache expired (up to 98×, measured) is the price of a miss, not a saving.
 - The background picture was generated with Google Gemini; all text is drawn from the data above.
 
