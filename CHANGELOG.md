@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- No hook ran in 0.2.7: Claude Code refused the whole plugin because `plugin.json` offered an empty option for `worker_model_default` ("userConfig.worker_model_default.options.0: An option cannot be empty"). The option is now `caller` (the caller's model); an empty value in a settings file still works. A test checks every option, and CI runs `claude plugin validate`.
+
 ## [0.2.7] — 2026-12-14
 
 ### Added

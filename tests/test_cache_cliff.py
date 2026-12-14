@@ -776,6 +776,12 @@ class WorkerModel(unittest.TestCase):
         self.assertEqual(cc.worker_model(self.ev('fable', agent='Explore'), S), (None, None, None))
         self.assertIsNone(cc.worker_model(self.ev(), dict(S, worker_model_default=''))[0])   # caller's model
 
+    def test_caller_option_means_callers_model(self):
+        # plugin options cannot hold an empty value, so 'caller' stands for ''
+        s = cc.load_settings({'HOME': tempfile.mkdtemp(), 'CLAUDE_PLUGIN_OPTION_WORKER_MODEL_DEFAULT': 'caller'})
+        self.assertEqual(s['worker_model_default'], '')
+        self.assertIsNone(cc.worker_model(self.ev(), s)[0])
+
     def test_reversed_range_and_output_shape(self):
         self.assertEqual(cc.worker_model_range(dict(S, worker_model_min='opus', worker_model_max='haiku')), ('haiku', 'opus'))
         upd = cc.worker_model(self.ev(), S)[0]

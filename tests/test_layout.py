@@ -14,6 +14,18 @@ class Layout(unittest.TestCase):
                 found.append(os.path.relpath(os.path.join(d, 'plugin.json'), ROOT))
         self.assertEqual(found, [os.path.join('.claude-plugin', 'plugin.json')])
 
+    def test_user_config_options_are_valid(self):
+        # Claude Code refuses the whole plugin (no hooks run) when its manifest is invalid, e.g. an empty option:
+        # "userConfig.worker_model_default.options.0: An option cannot be empty" (v0.2.7, 2026-12-14).
+        with open(os.path.join(ROOT, '.claude-plugin', 'plugin.json')) as f: cfg = json.load(f)['userConfig']
+        for k, v in cfg.items():
+            opts = v.get('options')
+            if opts is None: continue
+            self.assertEqual(v.get('type'), 'string', k)
+            for o in opts: self.assertTrue(isinstance(o, str) and o.strip(), f'{k}: option {o!r} is empty')
+            self.assertEqual(len(opts), len(set(opts)), k)
+            self.assertIn(v.get('default'), opts, k)
+
     def test_recorder_builds_outside_repo(self):
         out = subprocess.run(['python3', os.path.join(ROOT, 'scripts', 'dev', 'make_recorder.py')],
                              capture_output=True, text=True, check=True).stdout.strip()
