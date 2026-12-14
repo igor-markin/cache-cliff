@@ -165,6 +165,7 @@ Measured on a real session (14.12): a 2940×1714 screenshot reached the model as
 
 ## Evidence
 
+- [docs/how-it-works.md](docs/how-it-works.md): every formula, with its source.
 - [docs/evidence.md](docs/evidence.md): measurements and live checks, with date, model, command and cost.
 - [docs/subagents.md](docs/subagents.md): what subagents inherit on each surface, and the built-in agents, with doc quotes.
 
@@ -176,6 +177,8 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 |---|---|---|
 | `steps_ahead` | `10` | `N`: steps you expect to keep working |
 | `handoff_tokens` | `4000` | `H` |
+| `handoff_prompt` | see [how it works](docs/how-it-works.md#handoff-and-advice) | instruction for `/cache-cliff:handoff`; `{handoff_tokens}` and `{work_dir}` are filled in |
+| `advice_cli`, `advice_project` | see the code | last sentence of the hint in Claude Code and in Projects |
 | `fresh_start_tokens` | `0` | `S`; `0` = the first model call of this session. Required for the no-transcript estimate |
 | `miss_rate` | `0` | `0` = measured from this session |
 | `miss_rate_min_calls` | `10` | no hint until the session has this many model calls to measure the miss rate |

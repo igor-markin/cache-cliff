@@ -423,3 +423,20 @@ class CompactOff(unittest.TestCase):
         self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'auto-compact off'))
         e = CompactWindow.env(None, DISABLE_AUTO_COMPACT='1')
         self.assertEqual(cc.compact_window('claude-opus-5-5', S, e), (1_000_000, 'auto-compact off'))
+
+
+class Handoff(unittest.TestCase):
+    def test_advice_is_a_setting(self):
+        self.assertIn('/clear', cc.advice('cli', S))
+        self.assertIn('new thread', cc.advice('project', S))
+        self.assertEqual(cc.advice('cli', dict(S, advice_cli='Mine.')), 'Mine.')
+        now = time.time()
+        path = transcript([(now - 100 + i, 30_000 + i * 25_000, 1000) for i in range(14)])
+        msg = cc.decide({'transcript_path': path}, dict(S, advice_cli='Do X.'), now=now, state={})[0]
+        self.assertTrue(msg.endswith('Do X.'))
+
+    def test_handoff_prompt_uses_settings(self):
+        p = cc.handoff_prompt(dict(S, handoff_tokens=2000, work_dir='notes'))
+        self.assertIn('under 2000 tokens', p)
+        self.assertIn('notes/handoff.md', p)
+        self.assertEqual(cc.handoff_prompt(dict(S, handoff_prompt='Short {handoff_tokens}.')), 'Short 4000.')

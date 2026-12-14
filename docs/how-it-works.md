@@ -1,0 +1,141 @@
+# How cache-cliff works: every formula and its source
+
+All code is in `scripts/cache_cliff.py`. Every number is one of three things:
+- a setting (in `code` below);
+- documented by Anthropic (linked);
+- measured from your own session's transcript.
+
+Measurements and live checks are in [evidence.md](evidence.md).
+
+## Hooks
+
+The plugin uses four hooks (`hooks/hooks.json`):
+
+| Hook | What cache-cliff does |
+|---|---|
+| `SessionStart` | Adds the output-diet rule to Claude's context |
+| `UserPromptSubmit` | Break-even hint: remind, or block (`on_hint`) |
+| `PostToolUse` | Counts output; nudges after big output; optionally trims Bash output (`trim_big_output`) |
+| `Stop` | Prints the stats line (`stats_line`) |
+
+Hook semantics are in the [hooks reference](https://code.claude.com/docs/en/hooks).
+
+## Measured from the transcript
+
+A transcript entry is one line of `~/.claude/projects/<project>/<session>.jsonl`. Model calls with the same message id are merged.
+
+| Symbol | Formula |
+|---|---|
+| `ctx(call)` | `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` |
+| `C` | `ctx` of the last model call since the last compaction |
+| `S` | `ctx` of the first model call since the last compaction, or `fresh_start_tokens` |
+| `miss` | `Σ cache writes ÷ Σ (cache reads + cache writes)`, over calls 2…n. No hint before `miss_rate_min_calls` calls. Override with `miss_rate` |
+| `ttl` | 60 min if any call wrote 1-hour cache (`ephemeral_1h_input_tokens > 0`), else 5 min, the documented default ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). Override with `cache_ttl_minutes` |
+| `idle` | minutes from the last transcript entry to now |
+
+## Break-even
+
+Prices per model come from the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing): `input`, `w5`, `w1`, `hit`, `output` per million tokens. Haiku 5.5 is priced by prompt-length tier: "a request whose prompt is over 100,000 tokens pays higher prices".
+
+```text
+r     = hit / input
+w     = (w1 if ttl ≥ 60 else w5) / input
+step  = (1 − miss)·r + miss·w
+first = w if idle > ttl else step
+stay  = C · (first + (N − 1)·step) · input(C) · price_multiplier / 1e6
+fresh = (S + H) · (w + (N − 1)·step) · input(S + H) · price_multiplier / 1e6
+hint  = C ≥ min_context_tokens  and  stay > fresh  and  (no earlier hint or C ≥ last + remind_every_tokens)
+```
+
+- `N` = `steps_ahead`, `H` = `handoff_tokens`.
+- `input(x)` is the input price at the tier for a prompt of `x` tokens.
+- The hint resets when `C < reset_ratio · C_at_last_hint`, which means the context was compacted or cleared.
+
+On a hint, `on_hint` decides what happens:
+- `remind`: show the hint, and the message goes on.
+- `block`: Claude Code rejects that message once, and resending the same message passes ([UserPromptSubmit decision control](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)).
+
+With `block_on: cache_expired`, it blocks only when `idle > ttl`.
+
+## Compaction point and window
+
+```text
+window = context_windows[model] or the models overview value (1,000,000 for current models)
+compact = compact_window                                   if set
+        else CLAUDE_CODE_AUTO_COMPACT_WINDOW               (environment, then settings env)
+        else 200,000                                       if CLAUDE_CODE_DISABLE_1M_CONTEXT=1
+        else window                                        if DISABLE_AUTO_COMPACT / DISABLE_COMPACT / autoCompactEnabled=false
+        else modelSettings[model].autoCompactWindow, then autoCompactWindow
+             (.claude/settings.local.json, .claude/settings.json, ~/.claude/settings.json)
+        else 400,000                                       ("auto" on current 1M models)
+compact = min(compact, window)
+```
+
+Sources:
+- [models overview](https://platform.claude.com/docs/en/about-claude/models/overview): window sizes.
+- [model config](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model): "On `auto` at 400K, compaction runs at about 367K tokens".
+- [changelog 2.1.334](https://code.claude.com/docs/en/changelog): "Changed auto-compact's per-model auto setting to near 400K on most current 1M models".
+- [settings reference](https://code.claude.com/docs/en/settings-reference#autocompactwindow): `autoCompactWindow`.
+
+Not visible to the plugin:
+- a size saved only to your claude.ai account;
+- the "later in some cases" extension past 400K.
+
+## Images
+
+```text
+fits(a, b) = ⌈a/p⌉·p ≤ image_max_edge  and  ⌈b/p⌉·p ≤ image_max_edge  and  ⌈a/p⌉·⌈b/p⌉ ≤ image_max_visual_tokens
+(w', h') = (w, h) if fits(w, h), else the largest width w' (binary search) with h' = round(w' · h / w) that fits
+tokens = ⌈w' / p⌉ × ⌈h' / p⌉,   p = image_patch_px (28)
+```
+
+- Sources: [vision](https://platform.claude.com/docs/en/build-with-claude/vision) and the [reference resize code](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading).
+- Measured 14.12: 1024×1024 = 1,368 tokens over a 28×28 control, an exact match.
+
+## Cost of a call (stats line)
+
+```text
+usd(call) = ( input_tokens · input
+            + ephemeral_5m_input_tokens · w5
+            + ephemeral_1h_input_tokens · w1
+            + cache_read_input_tokens · hit
+            + output_tokens · output ) · price_multiplier / 1e6
+```
+
+- All prices are at the tier of that call's own prompt `ctx(call)`.
+- If a call has no 5m/1h split, its `cache_creation_input_tokens` are priced as 5m writes.
+- Calls of a model without a list price are counted and named, never guessed.
+
+```text
+this turn = Σ usd(main calls after your last prompt) + Σ usd(subagent calls after it)
+session   = Σ usd(all main calls, every compaction segment) + Σ usd(all subagent calls)
+subagents = runs in <session>/subagents/agent-*.jsonl, type from agent-*.meta.json "agentType"
+```
+
+The line is the Stop hook's `systemMessage`, "Warning message shown to the user". Claude does not see it.
+
+## Output diet
+
+```text
+rule (SessionStart): answers or output longer than long_output_chars → a file, plus a summary and the path in chat
+nudge (PostToolUse): one tool result > big_tool_output_chars text characters; again only after diet_remind_chars more
+trim (PostToolUse, Bash, trim_big_output): stdout + stderr > big_tool_output_chars
+       and no persistedOutputPath → save the whole output to output_dir;
+       Claude sees the first and last long_output_chars / 2 characters of each stream, plus the path
+```
+
+- Claude Code itself saves Bash output past ~30,000 characters and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)). Trimming covers the range between `big_tool_output_chars` and that limit.
+- The thresholds are in characters. Characters per token depend on the language; see [evidence.md](evidence.md#languages).
+
+## Handoff and advice
+
+- `advice_cli` and `advice_project` are the last sentence of the hint for each surface.
+- `/cache-cliff:handoff` (`skills/handoff/SKILL.md`) runs `cache_cliff.py handoff-prompt`, which prints `handoff_prompt` with `{handoff_tokens}` and `{work_dir}` filled in.
+- Claude then writes the handoff to `{work_dir}/handoff.md` and replies with only the path. After that: `/clear` and paste it, or start a new thread with it.
+- The skill's command reads `cache-cliff.json` files and `CACHE_CLIFF_*` variables. Plugin options (`/plugin configure`) reach only hooks ("Exported to the process" for hook commands, [plugins reference](https://code.claude.com/docs/en/plugins-reference#environment-variables)), so set `handoff_prompt` in a file or a variable.
+
+## clean-worker
+
+- `agents/clean-worker.md` has `omitClaudeMd: true` and no conversation history.
+- It saves the full result in `work_dir` and returns the path and at most 5 lines.
+- What it still inherits, by surface: [subagents.md](subagents.md).

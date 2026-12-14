@@ -79,6 +79,15 @@ DEFAULTS = {
     'output_dir': '',
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
+    'advice_cli': ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
+                   'then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. '
+                   'Short task left? Just finish here.'),
+    'advice_project': ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
+                       'and continue in a new thread with it. Short task left? Just finish here.'),
+    'handoff_prompt': ('Write a handoff so a fresh session can continue this task without this conversation. Keep it under '
+                       '{handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, '
+                       'commands and links; Decisions and constraints; Open questions. Facts only, no history. Save it to '
+                       '{work_dir}/handoff.md and reply with only the file path and one line on what is left.'),
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
@@ -419,12 +428,16 @@ def cache_state(pause, ttl):
     return 'expired' if pause > ttl else f'warm, {int(ttl - pause)} of {ttl} min left'
 
 
-def advice(where):
-    if where == 'project':
-        return ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
-                'and continue in a new thread with it. Short task left? Just finish here.')
-    return ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
-            'then /clear and paste it — or /compact. Short task left? Just finish here.')
+def advice(where, s=None):
+    s = s or DEFAULTS
+    t = s.get('advice_project' if where == 'project' else 'advice_cli') or DEFAULTS['advice_project' if where == 'project' else 'advice_cli']
+    return t
+
+
+def handoff_prompt(s):
+    t = s.get('handoff_prompt') or DEFAULTS['handoff_prompt']
+    try: return t.format(handoff_tokens=s['handoff_tokens'], work_dir=s.get('work_dir') or '.claude/cache-cliff/work')
+    except (KeyError, IndexError, ValueError): return t
 
 
 def decide(ev, s, now=None, state=None, env=os.environ):
@@ -473,7 +486,7 @@ def decide(ev, s, now=None, state=None, env=os.environ):
         how = f'measured from this session, cache miss {miss:.1%}'
     msg = (f'🧗 cache-cliff: {cold}Each step re-reads {c:,} tokens ({how}{share}).{warm} '
            f'Your next {s["steps_ahead"]} steps (setting steps_ahead) cost ${stay:.2f} here vs ${fresh:.2f} '
-           f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where))
+           f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where, s))
     return msg, line
 
 
@@ -646,6 +659,9 @@ def statusline(ev, s):
 def main():
     try:
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
+        if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin
+            print(handoff_prompt(load_settings()))
+            return
         ev = json.load(sys.stdin)
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
         st = load_state(sid)

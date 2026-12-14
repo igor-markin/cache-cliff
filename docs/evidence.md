@@ -65,4 +65,24 @@ Covered by end-to-end tests of the real hook command. Behaviour in a live intera
 
 ## Languages
 
-All money and token figures come from the token counts Anthropic returns for each call, so they are exact in any language. The output-diet thresholds are in characters, like Claude Code's own output limits. A per-language characters-per-token ratio was not measured: **not verified**.
+All money and token figures come from the token counts Anthropic returns for each call, so they are exact in any language. The output-diet thresholds are in characters, like Claude Code's own output limits.
+
+Characters per token was measured on 14.12, offline and free, from the author's local transcripts. The script is `scripts/dev/chars_per_token.py`.
+
+- **Pairs:** two consecutive main-conversation model calls with exactly one text tool result between them, at least 2,000 characters long. Pairs with an extra context insert between the calls (hook context, MCP or tool deltas) were dropped.
+- **Delta:** `delta = ctx(next) − ctx(previous) − output_tokens(previous)`. That is the result's tokens plus a small wrapper.
+- **Language:** the result's letters, at least 85% Cyrillic, Hebrew or Latin.
+- **Fit:** a linear fit `delta = a + chars / r` per script.
+
+| Script | Pairs | Median chars/token | Middle half | Linear fit `r` |
+|---|---|---|---|---|
+| Latin (English; mostly code and tool output) | 7,973 | 2.25 | 2.01–2.46 | 2.29 |
+| Cyrillic (Russian) | 252 | 2.16 | 2.01–2.27 | 2.14 |
+| Hebrew | 170 | 1.38 | 1.33–1.43 | 1.36 |
+
+Limits of the method:
+- Tool results include line numbers, code and markup, so plain prose may differ.
+- Each pair includes a small wrapper; the fit's intercept is −16 to 65 tokens.
+- The samples come from one person's sessions.
+
+Use these ratios to set the character thresholds per language. For example, `long_output_chars: 3000` is about 1,300 tokens of Russian and about 2,200 tokens of Hebrew.
