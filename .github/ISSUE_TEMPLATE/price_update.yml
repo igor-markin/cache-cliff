@@ -1,0 +1,27 @@
+name: Price or model update
+description: Anthropic changed a price or released a model that cache-cliff does not know.
+title: "prices: "
+labels: ["prices"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model id
+      placeholder: claude-sonnet-5-5
+    validations:
+      required: true
+  - type: textarea
+    id: prices
+    attributes:
+      label: New prices (USD per million tokens)
+      description: Base input, 5-minute cache write, 1-hour cache write, cache hit.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source link
+      description: A link to Anthropic's official pricing page or announcement.
+    validations:
+      required: true

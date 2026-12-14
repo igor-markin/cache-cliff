@@ -1,0 +1,66 @@
+name: Bug report
+description: The hint is wrong, missing, noisy, or the hook misbehaves.
+title: "bug: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please **do not paste transcripts or prompts** — they may contain private code or secrets.
+        Security problems go to [private vulnerability reporting](https://github.com/igor-markin/cache-cliff/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: hint
+    attributes:
+      label: Hint text (if any)
+      description: Copy the `🧗 cache-cliff:` line exactly.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Debug log (optional)
+      description: >-
+        Set `"log_file": "/tmp/cache-cliff.log"` in `~/.claude/cache-cliff.json`,
+        reproduce, and paste the last lines. The log holds numbers only.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: cache-cliff version
+      description: From `/plugin` or `.claude-plugin/plugin.json`.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: cc
+    attributes:
+      label: Claude Code version
+      description: Output of `claude --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model
+      options: [Opus, Sonnet, Haiku, Fable, Other / not sure]
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options: [macOS, Linux, Windows (WSL), Windows (native), Other]
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Your settings (optional)
+      description: Contents of `~/.claude/cache-cliff.json` or any `CACHE_CLIFF_*` variables.
+      render: json

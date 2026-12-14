@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/igor-markin/cache-cliff/discussions
+    about: Ask how the math works, share your thresholds, or float an idea before opening an issue.
+  - name: Report a vulnerability
+    url: https://github.com/igor-markin/cache-cliff/security/advisories/new
+    about: Please report security issues privately.
