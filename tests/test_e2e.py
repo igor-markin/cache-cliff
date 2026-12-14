@@ -142,7 +142,8 @@ class Block(unittest.TestCase):
         self.assertEqual(self.prompt(self.warm, 'something else', env), {})
 
     def test_cache_expired_only(self):
-        env = {'CACHE_CLIFF_ON_HINT': 'strict', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired'}
+        # min_saving_pct 0: the cold re-write is paid on both sides (the handoff is written here), so the share saved is small
+        env = {'CACHE_CLIFF_ON_HINT': 'strict', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired', 'CACHE_CLIFF_MIN_SAVING_PCT': '0'}
         warm = self.prompt(self.warm, 'next step', env, sid='w')
         self.assertNotIn('decision', warm)                 # warm cache: only the reminder
         self.assertIn('cache-cliff', warm['systemMessage'])

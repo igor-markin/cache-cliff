@@ -43,22 +43,41 @@ class Formula(unittest.TestCase):
         stay, fresh = cc.costs(400_000, 30_000, 4000, 10, 0.021, 60, 1, self.P)
         self.assertGreater(stay, fresh)
 
-    def test_cold_cache_moves_earlier(self):
-        warm = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 1, self.P)
-        cold = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 90, self.P)
+    def test_cold_cache_alone_does_not_favour_fresh(self):
+        # strict: the handoff is written in this session, so an expired cache is re-written on both sides
+        warm = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 1, self.P, out=25.0)
+        cold = cc.costs(80_000, 30_000, 4000, 10, 0.021, 60, 90, self.P, out=25.0)
         self.assertGreater(cold[0], warm[0])
-        self.assertGreater(cold[0], cold[1])
+        self.assertAlmostEqual(cold[0] - warm[0], cold[1] - warm[1])
+
+    @staticmethod
+    def side(c, n, d, cold, w=2.0, r=0.05, inp=4.0):
+        return (sum((c + k * d) * r + d * w for k in range(n)) + ((c + d) * w - c * r - d * w if cold else 0)) * inp / 1e6
+
+    def test_strict_fresh_pays_the_handoff_turn(self):
+        # writes per step are absolute: D = miss * C new tokens on both sides; the handoff turn reads C (re-writes
+        # it, cold) and outputs H tokens before the fresh session starts
+        c, S_, H, miss = 400_000, 30_000, 4000, 0.01
+        d = miss * c
+        for pause, cold in ((1, False), (90, True)):
+            stay, fresh = cc.costs(c, S_, H, 10, miss, 60, pause, self.P, out=25.0)
+            self.assertAlmostEqual(stay, self.side(c, 10, d, cold))
+            hand = (c * (8.0 if cold else 0.2) + H * 25.0) / 1e6
+            self.assertAlmostEqual(fresh, hand + self.side(S_ + H, 10, d, True))
 
     def test_remind_leaves_out_this_turn_and_adds_the_handoff_turn(self):
         # this turn runs here either way, so its cold re-write is on neither side; fresh pays one more warm turn here
         # (c re-read + H output) and then (S + H) as before; both count the 10 steps after this one
         c, S_, H, miss = 271_593, 89_458, 4000, 0.0285
-        step = (1 - miss) * 0.05 + miss * 2
+        d = miss * c
         stay, fresh = cc.costs(c, S_, H, 10, miss, 60, 10**6, self.P, handoff_out=20.0)
-        self.assertAlmostEqual(stay, c * 10 * step * 4 / 1e6)
-        self.assertAlmostEqual(fresh, c * step * 4 / 1e6 + H * 20 / 1e6 + (S_ + H) * (2 + 9 * step) * 4 / 1e6)
-        self.assertLess(stay, fresh)                                  # with block it would move: the re-write is avoidable
-        self.assertGreater(*cc.costs(c, S_, H, 10, miss, 60, 10**6, self.P))
+        self.assertAlmostEqual(stay, self.side(c, 10, d, False))
+        self.assertAlmostEqual(fresh, (c * 0.2 + H * 20) / 1e6 + self.side(S_ + H, 10, d, True))
+
+    def test_context_grows_on_both_sides(self):
+        one = cc.costs(300_000, 30_000, 4000, 1, 0.02, 60, 1, self.P, out=25.0)
+        ten = cc.costs(300_000, 30_000, 4000, 10, 0.02, 60, 1, self.P, out=25.0)
+        self.assertGreater(ten[0] - one[0], 9 * cc._side(300_000, 1, 0, 60, False, self.P))
 
     def test_more_misses_cost_more(self):
         self.assertLess(cc.costs(200_000, 30_000, 0, 10, 0.0, 60, 1, self.P)[0],
@@ -108,9 +127,9 @@ class Projects(unittest.TestCase):
 
     def test_estimate_on_by_default_with_measured_calibration(self):
         now = time.time()
-        st = {'chars': 900_000, 'prev_last': now - 60}
+        st = {'chars': 1_500_000, 'prev_last': now - 60}
         msg, line = cc.decide({'transcript_path': '', 'session_id': 'p0'}, S, now=now, state=st, env=self.ENV)
-        self.assertIn(f'C={int(1.168 * (78071 + 900_000 / 2.2))}', line)
+        self.assertIn(f'C={int(1.168 * (78071 + 1_500_000 / 2.2))}', line)
         self.assertIn('miss=0.014', line)
         self.assertIn('ESTIMATE', msg)
         self.assertIn('measured error: median 7.5%, p90 21%', msg)
@@ -128,10 +147,10 @@ class Projects(unittest.TestCase):
 
     def test_estimate_is_labelled_and_says_new_thread(self):
         now = time.time()
-        st = {'chars': 900_000, 'image_tokens': 4770, 'unsized': 1, 'prev_last': now - 60}
+        st = {'chars': 1_800_000, 'image_tokens': 4770, 'unsized': 1, 'prev_last': now - 60}
         msg, line = cc.decide({'transcript_path': '', 'session_id': 'p'}, self.EST, now=now, state=st, env=self.ENV)
         self.assertIn('project est', line)
-        self.assertIn('C=364770', line)            # 60,000 + 900,000 / 3 + 4,770
+        self.assertIn('C=664770', line)            # 60,000 + 1,800,000 / 3 + 4,770
         self.assertIn('new thread', msg)
         self.assertNotIn('/compact', msg)
         self.assertIn('ESTIMATE', msg)
@@ -247,8 +266,8 @@ class FormulaSettings(unittest.TestCase):
     def test_tiers_price_each_side(self):
         hi, lo = cc.rates('claude-haiku-5-5', S, 300_000), cc.rates('claude-haiku-5-5', S, 34_000)
         stay, fresh = cc.costs(300_000, 30_000, 4000, 10, 0.02, 5, 1, hi, lo)
-        self.assertAlmostEqual(fresh, cc._side(34_000, 10, 0.02, 5, True, lo))
-        self.assertAlmostEqual(stay, cc._side(300_000, 10, 0.02, 5, False, hi))
+        self.assertAlmostEqual(fresh, cc._handoff_turn(300_000, 4000, 5, False, hi, None) + cc._side(34_000, 10, 6000, 5, True, lo))
+        self.assertAlmostEqual(stay, cc._side(300_000, 10, 6000, 5, False, hi))
 
     def test_multiplier_scales_both(self):
         p = cc.PRICES['claude-opus-5-5'][0][1]
@@ -815,7 +834,7 @@ class StatsWithoutTranscript(unittest.TestCase):
         now = 1797244800.0
         line = cc.stats_line({'transcript_path': ''}, S, {'chars': 22000, 'last': now, 'model': 'claude-opus-5-5'}, now=now, env={})
         self.assertRegex(line, r'^🧗 ESTIMATE \(no transcript\) 102,866 tokens · compacts at 400,000 \(auto\), 26% used · window 1,000,000 · cache warm until \d\d:\d\d( UTC)? · '
-                               r'next 10: \$0\.32 here / \$0\.89 fresh$')
+                               r'next 10: \$0\.34 here / \$1\.03 fresh$')
         self.assertNotIn('this turn', line)
         self.assertNotIn('session', line)
 
@@ -843,7 +862,8 @@ class StatsWithoutTranscript(unittest.TestCase):
         self.assertNotIn('till', line)
         price = lambda l: float(l.split(' steps $')[1].split(' ')[0])
         self.assertGreater(price(line), price(warm))
-        self.assertEqual(line.rsplit('new ', 1)[1], warm.rsplit('new ', 1)[1])   # a fresh session is cold either way
+        new = lambda l: float(l.rsplit('new $', 1)[1])
+        self.assertGreater(new(line), new(warm))   # the handoff turn is written here: cold after the TTL too
 
     def test_in_reply_keeps_warm_price_with_1h_ttl(self):
         now = 1797244800.0
@@ -921,15 +941,18 @@ class StatsInReply(unittest.TestCase):
 class PayoffSteps(unittest.TestCase):
     """The hint gives the break-even step count; it must match the closed form in docs/how-it-works.md."""
     def test_matches_formula(self):
+        # both sides grow by D per step, so per step fresh saves (C - F) * r; it has to win back the handoff
+        # turn (C * r + H * out) and its own first write (F + D) * (w - r) - D * w + D * w
         price = (5.0, 6.25, 10.0, 0.5)          # input, 5m write, 1h write, read: w = 2, r = 0.1 with ttl 60
-        C, F, m = 283000, 85000, 0.02
-        k = (1 - m) * 0.1 + m * 2
-        n = cc.payoff_steps(C, 81000, 4000, m, 60, 0, price)
-        self.assertEqual(n, math.floor(F * (2 - k) / (k * (C - F))) + 1)
-        self.assertEqual(n, 6)
+        C, F, m, out = 283000, 85000, 0.02, 25.0
+        n = cc.payoff_steps(C, 81000, 4000, m, 60, 0, price, out=out)
+        gap = (C * 0.1 + 4000 * out / 5.0) + (F + m * C) * 2 - (F * 0.1 + m * C * 2)
+        self.assertEqual(n, math.floor(gap / ((C - F) * 0.1)) + 1)
 
-    def test_cold_cache_pays_off_at_once(self):
-        self.assertEqual(cc.payoff_steps(283000, 81000, 4000, 0.02, 60, 120, (5.0, 6.25, 10.0, 0.5)), 1)
+    def test_cold_cache_does_not_move_the_payoff(self):
+        price = (5.0, 6.25, 10.0, 0.5)
+        self.assertEqual(cc.payoff_steps(283000, 81000, 4000, 0.02, 60, 120, price, out=25.0),
+                         cc.payoff_steps(283000, 81000, 4000, 0.02, 60, 0, price, out=25.0))
 
     def test_never_when_fresh_is_not_smaller(self):
         self.assertIsNone(cc.payoff_steps(80000, 81000, 4000, 0.02, 60, 0, (5.0, 6.25, 10.0, 0.5)))

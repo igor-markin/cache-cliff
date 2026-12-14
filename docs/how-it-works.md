@@ -33,7 +33,8 @@ A transcript entry is one line of `~/.claude/projects/<project>/<session>.jsonl`
 | `ctx(call)` | `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` |
 | `C` | `ctx` of the last model call since the last compaction |
 | `S` | `ctx` of the first model call since the last compaction, or `fresh_start_tokens` |
-| `miss` | `Σ cache writes ÷ Σ (cache reads + cache writes)`, over calls 2…n. No hint before `miss_rate_min_calls` calls. Override with `miss_rate` |
+| `miss` | `mean cache writes per warm step ÷ C`: the share of today's context written per step. Warm steps are calls 2…n that came within `ttl` of the previous call, the latest 20 of them; re-writes after an idle gap are left out (they are priced as the first step). No hint before `miss_rate_min_calls` calls. Override with `miss_rate` |
+| `D` | `miss · C`: tokens written per step. Writes are new content (tool results, replies), so `D` is the same in a fresh session; the context grows by `D` each step on both sides |
 | `ttl` | 60 min if any call wrote 1-hour cache (`ephemeral_1h_input_tokens > 0`), else 5 min, the documented default ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). Override with `cache_ttl_minutes` |
 | `idle` | minutes from the last transcript entry to now |
 
@@ -44,23 +45,24 @@ Prices per model come from the [pricing page](https://platform.claude.com/docs/e
 ```text
 r     = hit / input
 w     = (w1 if ttl ≥ 60 else w5) / input
-step  = (1 − miss)·r + miss·w
-first = w if idle > ttl else step
+D     = miss · C
+side(x, n, cold) = Σ k=0…n−1 of ((x + k·D)·r + D·w), with the first step (x + D)·w when cold
+handoff(cold)    = C · (w if cold else r) · input(C) + H · output(C)     the turn that writes the handoff, in this session
 
 on_hint: remind (default): this turn runs in this session either way, so its cost (a cold re-write included)
-is on neither side; both count the N steps after it, and the fresh side also pays the turn that writes the handoff:
-stay  = C · N·step · input(C) · price_multiplier / 1e6
-fresh = (C·step·input(C) + H·output(C) + (S + H) · (w + (N − 1)·step) · input(S + H)) · price_multiplier / 1e6
+is on neither side; both count the N steps after it, and the handoff turn after it reads C warm:
+stay  = side(C, N, warm) · input(C) · price_multiplier / 1e6
+fresh = (handoff(warm) + side(S + H, N, cold) · input(S + H)) · price_multiplier / 1e6
 
-on_hint: strict (the prompt is stopped, you start fresh before this turn):
-stay  = C · (first + (N − 1)·step) · input(C) · price_multiplier / 1e6
-fresh = (S + H) · (w + (N − 1)·step) · input(S + H) · price_multiplier / 1e6
+on_hint: strict (the prompt is stopped; the handoff is still written in this session before the fresh one starts):
+stay  = side(C, N, idle > ttl) · input(C) · price_multiplier / 1e6
+fresh = (handoff(idle > ttl) + side(S + H, N, cold) · input(S + H)) · price_multiplier / 1e6
 
 hint  = C ≥ min_context_tokens  and  fresh < stay · (1 − min_saving_pct / 100)
         and  (no earlier hint or C ≥ last + remind_every_tokens)
 ```
 
-`idle` is the time since the last model call of the main conversation. With `strict_on: cache_expired` the strict formula is used only when the cache expired, since only then is the prompt stopped. The stats line's `next` sums use the block formula: they answer "what if I start fresh before my next prompt".
+`idle` is the time since the last model call of the main conversation. With `strict_on: cache_expired` the strict formula is used only when the cache expired, since only then is the prompt stopped. The stats line's `next` sums use the strict formula: they answer "what if I start fresh before my next prompt". An expired cache is re-written on both sides (by this turn, or by the handoff turn), so on its own it no longer makes a fresh session look cheaper.
 
 - `N` = `steps_ahead`, `H` = `handoff_tokens`.
 - `input(x)` is the input price at the tier for a prompt of `x` tokens.
@@ -203,18 +205,10 @@ The hint tells Claude after how many steps a fresh session pays off, so it can c
 
 - `C`: context now; `F = S + H`: fresh-session start plus handoff tokens.
 - `w`: cache write, 1.25 (5-minute TTL) or 2 (1-hour TTL); `r`: cache read: 0.05 on Opus 5.5 and Sonnet 5.5, 0.025 on Fable 5.2 and 5.1, 0.1 on Haiku 5.5 ([prompt caching pricing](https://platform.claude.com/docs/en/about-claude/pricing#prompt-caching); `PRICES` in `scripts/cache_cliff.py`).
-- `m`: cache miss share per step (measured, or `estimate_miss_rate`); `k = (1 − m)·r + m·w`: one warm step per token.
+- `D = m·C`: tokens written per step, the same on both sides; `o`: output price ÷ input price.
 
-Cost of `n` steps:
+Both sides write `D` per step and grow by `D` per step, so each step in a fresh session saves `(C − F)·r`. The fresh session has to win back the handoff turn (`C·r + H·o`) and its own first write (`F·(w − r)`); an expired cache is re-written on both sides, so it does not change the count. A fresh session is cheaper once `n > (C·r + H·o + F·(w − r)) / ((C − F)·r)`. The plugin finds the smallest such `n` by stepping through `n = 1…100` with the same `costs()` it prints, so long-context price tiers on either side are included; past 100 the hint leaves the count out.
 
-| | Cost |
-|---|---|
-| Stay, cache warm | `C · n · k` |
-| Stay, cache expired | `C · (w + (n − 1)·k)` |
-| Fresh session (first step always writes) | `F · (w + (n − 1)·k)` |
+Example (round numbers, not a real session, Opus 5.5): `C` = 283K, `F` = 85K, `H` = 4K, 1-hour TTL (`w` = 2), `r` = 0.05, `o` = 6.25 → `n > (14.2 + 25 + 165.8) / 9.9` ≈ 20.7: a fresh session pays off from step 21.
 
-With a warm cache the fresh session is cheaper once `n > F·(w − k) / (k·(C − F))`. With an expired cache it is cheaper from the first step whenever `C > F`. The plugin finds the smallest such `n` by stepping through `n = 1…100` with the same `costs()` it prints, so long-context price tiers on either side are included; past 100 the hint leaves the count out.
-
-Example (round numbers, not a real session, Opus 5.5): `C` = 283K, `F` = 85K, 1-hour TTL (`w` = 2), `r` = 0.05, `m` = 2% → `k` = 0.089, so `n > 85·1.911 / (0.089·198)` ≈ 9.2: a fresh session pays off from step 10 (`payoff_steps()` gives 10 for these inputs).
-
-Not included, on purpose and on both sides: context growth during those steps, model output (the same either way), and what a handoff loses.
+Not included, on purpose and on both sides: model output other than the handoff (the same either way), and what a handoff loses (files re-read in the fresh session).
