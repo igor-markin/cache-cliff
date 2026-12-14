@@ -86,3 +86,15 @@ Turning them off:
 3. **Order** (cheapest first, by list prices): haiku < sonnet < opus < fable. Full model ids are matched by family (`claude-opus-5-5` → opus).
 
 cache-cliff does not judge difficulty itself: Claude does, by the rule. The plugin only keeps the result within your range. Live check: [evidence](evidence.md#clean-worker-model-range-2026-12-14).
+
+## 6. clean-worker Bash
+
+`worker_bash` is `false` by default: a PreToolUse hook on Bash (matcher `Bash`) denies every Bash call whose payload has `agent_type: cache-cliff:clean-worker` (`worker_bash_text`). The worker still has Read, Grep, Glob, Write, WebFetch and WebSearch.
+
+- **Why a hook and not the tools list:** agent frontmatter is static, so Bash stays in `agents/clean-worker.md` for `worker_bash: true` to work. Enforcement is the hook. Plugin hooks run inside subagents ([section 1](#1-what-a-subagent-starts-with-claude-code-any-surface-where-it-runs)). If the hook cannot run (no `python3`), the call is not blocked: this is fail-open.
+- **With `worker_bash: true`:** commands that would send data out are still denied (`worker_net_text`). The command line is parsed with `shlex` and split on `|`, `;`, `&&` and `||`; no model judges it. Denied: curl with `-X`/`--request` other than GET/HEAD/OPTIONS, `-d`/`--data*`, `-F`/`--form*`, `-T`/`--upload-file` or `--json`; wget `--post-*`, `--body-*` or a non-GET `--method`; `gh api` with a non-GET method or `-f`/`-F`/`--field`/`--raw-field`/`--input`; other `gh` commands except `view`, `list`, `status`, `diff`, `checks`, `search` and `auth`; `git push` and `git send-email`; nc, ncat, netcat, socat, ssh, scp, sftp, telnet and ftp; rsync to `host:path`; `eval`; and `sh -c`/`bash -c` strings with any of these. A line that cannot be parsed is denied.
+- This is a guard against mistakes, not a sandbox: a program that opens its own connections (python, node) is not detected.
+
+## 7. clean-worker rules
+
+`worker_rules_file` (empty by default) names a text file whose rules are added to the clean-worker's start context at SubagentStart, after the result-file instruction (`worker_rules_text`). A relative path is read under the project. The text is cut at `worker_rules_max_chars` (4000) with `worker_rules_cut_text`. A missing or unreadable file adds `worker_rules_missing_text` and does not stop the worker. Example: [examples/worker-rules.md](../examples/worker-rules.md).

@@ -26,7 +26,7 @@ command output go to a file, the chat gets a summary and the path; after a tool 
 Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart);
 reset is an alias of start kept for old hook files.
 """
-import datetime, glob, hashlib, json, os, re, sys, time
+import datetime, glob, hashlib, json, os, re, shlex, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -146,6 +146,16 @@ DEFAULTS = {
                           '{default} when you name none.'),   # '' = no rule; the range below still applies
     'worker_model_text': ('cache-cliff: call cache-cliff:clean-worker again with model "{used}" (you asked for '
                           '"{asked}"; allowed {min} to {max}, default {default}; settings worker_model_*).'),
+    'worker_bash': False,       # let cache-cliff:clean-worker run Bash; even then commands that send data out are denied
+    'worker_bash_text': ('cache-cliff: Bash is off for cache-cliff:clean-worker (setting worker_bash). Use Read, Grep, '
+                         'Glob and Write instead.'),
+    'worker_net_text': ('cache-cliff: cache-cliff:clean-worker may not send data out of this machine: {why}. Only '
+                        'read-only commands are allowed (setting worker_bash).'),
+    'worker_rules_file': '',    # text file with rules added to every clean-worker task; '' = none
+    'worker_rules_max_chars': 4000,   # longer rules files are cut here
+    'worker_rules_text': ' Rules for this task (from {path}):\n{rules}',
+    'worker_rules_cut_text': '\n(cut at {n} characters, setting worker_rules_max_chars)',
+    'worker_rules_missing_text': ' cache-cliff: the rules file {path} could not be read ({error}); setting worker_rules_file.',
     'worker_model_default': 'sonnet',   # clean-worker model when the caller names none; '' = the caller's model
     'worker_model_min': 'haiku',        # cheapest model clean-worker may run on
     'worker_model_max': 'opus',         # most expensive model clean-worker may run on
@@ -784,8 +794,25 @@ def worker_start(ev, s, st, now=None):
         f.write(template(s, 'worker').format(created=iso_time(now), session=ev.get('session_id') or 'unknown',
                                              project_dir=ev.get('cwd') or os.getcwd()))
     st.setdefault('workers', {})[ev.get('agent_id') or 'agent'] = path
-    return checked(s, 'clean-worker instruction', text(s, 'worker_start_text', path=path, lines=s['worker_reply_max_lines'],
-                                                      chars=s['worker_reply_max_chars']), 'worker_start_text', one_line=True)
+    msg = checked(s, 'clean-worker instruction', text(s, 'worker_start_text', path=path, lines=s['worker_reply_max_lines'],
+                                                     chars=s['worker_reply_max_chars']), 'worker_start_text', one_line=True)
+    return msg + worker_rules(s, ev.get('cwd'))
+
+
+def worker_rules(s, cwd=None, env=os.environ):
+    """Text of worker_rules_file for the clean-worker's start context, cut at worker_rules_max_chars; '' when unset."""
+    f = s.get('worker_rules_file') or ''
+    if not f: return ''
+    path = os.path.expanduser(f)
+    if not os.path.isabs(path): path = os.path.join(cwd or env.get('CLAUDE_PROJECT_DIR') or os.getcwd(), path)
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh: rules = fh.read()
+    except OSError as e:
+        return text(s, 'worker_rules_missing_text', path=path, error=e.strerror or type(e).__name__)
+    n = s.get('worker_rules_max_chars') or DEFAULTS['worker_rules_max_chars']
+    rules = rules.strip()
+    if len(rules) > n: rules = rules[:n].rstrip() + text(s, 'worker_rules_cut_text', n=n)
+    return text(s, 'worker_rules_text', path=path, rules=rules) if rules else ''
 
 
 def check_reply(msg, s, path=None):
@@ -899,6 +926,78 @@ def worker_model(ev, s):
     used = MODEL_RANK[min(max(MODEL_RANK.index(fam), MODEL_RANK.index(lo)), MODEL_RANK.index(hi))]
     if model_family(asked) == used: return None, asked, asked
     return dict(ti, model=used), asked, used
+
+
+NET_TOOLS = {'nc', 'ncat', 'netcat', 'ssh', 'scp', 'sftp', 'telnet', 'ftp', 'socat'}
+SHELLS = {'sh', 'bash', 'zsh', 'dash', 'ksh'}
+
+
+def net_write(cmd, depth=0):
+    """Why a shell command would send data out of this machine, or None. A plain parse of the command line (shlex,
+    split on | ; && ||), not a model: curl/wget uploads and non-GET methods, gh writes, git push, remote shells
+    and copies. A line that cannot be parsed is treated as sending."""
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=';&|')
+        lex.whitespace_split = True
+        toks = list(lex)
+    except ValueError: return 'the command line could not be parsed'
+    segs, cur = [], []
+    for x in toks:
+        if x and set(x) <= set(';&|'): segs.append(cur); cur = []
+        else: cur.append(x)
+    segs.append(cur)
+    for seg in segs:
+        while seg and (re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', seg[0]) or seg[0] in ('sudo', 'env', 'command', 'exec', 'nohup', 'time')):
+            seg = seg[1:]
+        if not seg: continue
+        name, args = os.path.basename(seg[0]), seg[1:]
+        if name in SHELLS and '-c' in args and depth < 3:
+            i = args.index('-c')
+            why = net_write(args[i + 1], depth + 1) if i + 1 < len(args) else None
+            if why: return why
+        elif name == 'eval': return 'eval runs text that cannot be checked'
+        elif name == 'curl':
+            for i, a in enumerate(args):
+                m = re.match(r'^(?:-X|--request)=?(.*)$', a)
+                if m:
+                    method = (m.group(1) or (args[i + 1] if i + 1 < len(args) else '')).upper()
+                    if method not in ('GET', 'HEAD', 'OPTIONS'): return f'curl {method or "request"}'
+                if re.match(r'^(-d|--data.*|-F|--form.*|-T|--upload-file|--json)(=|$)', a) or re.match(r'^-[dFT].', a):
+                    return 'curl sends data (' + a.split('=')[0] + ')'
+        elif name == 'wget':
+            for i, a in enumerate(args):
+                if re.match(r'^--(post-data|post-file|body-data|body-file)', a): return 'wget sends data (' + a.split('=')[0] + ')'
+                m = re.match(r'^--method=?(.*)$', a)
+                if m and (m.group(1) or (args[i + 1] if i + 1 < len(args) else '')).upper() not in ('GET', 'HEAD'):
+                    return 'wget non-GET method'
+        elif name == 'gh':
+            sub_ = args[0] if args else ''
+            if sub_ == 'api':
+                for i, a in enumerate(args):
+                    m = re.match(r'^(?:-X|--method)=?(.*)$', a)
+                    if m and (m.group(1) or (args[i + 1] if i + 1 < len(args) else '')).upper() not in ('GET', 'HEAD'):
+                        return 'gh api non-GET method'
+                    if re.match(r'^(-f|-F|--field|--raw-field|--input)(=|$)', a) or re.match(r'^-[fF].', a):
+                        return 'gh api sends fields'
+            elif not (len(args) >= 2 and args[1] in ('view', 'list', 'status', 'diff', 'checks')) and sub_ not in ('search', 'auth', 'help', '--version'):
+                return f'gh {sub_} may change GitHub'
+        elif name == 'git' and any(a in ('push', 'send-email') for a in args[:3]): return 'git ' + next(a for a in args[:3] if a in ('push', 'send-email'))
+        elif name in NET_TOOLS: return name + ' connects to another machine'
+        elif name == 'rsync' and any(re.match(r'^[^/.][^/]*:', a) for a in args if not a.startswith('-')): return 'rsync to a remote host'
+    return None
+
+
+def worker_bash_verdict(ev, s):
+    """PreToolUse on Bash inside cache-cliff:clean-worker: deny when worker_bash is off, or when the command would
+    send data out. Other agents and the main conversation: None."""
+    if ev.get('agent_type') != WORKER or ev.get('tool_name') != 'Bash': return None
+    if not s.get('worker_bash'): reason = text(s, 'worker_bash_text')
+    else:
+        why = net_write(str((ev.get('tool_input') or {}).get('command') or ''))
+        if not why: return None
+        reason = text(s, 'worker_net_text', why=why)
+    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                   'permissionDecisionReason': checked(s, 'worker Bash check', reason, 'worker_bash_text')}}
 
 
 def worker_model_verdict(upd, asked, used, s, st):
@@ -1377,6 +1476,11 @@ def main():
                 except OSError: pass
             out = worker_model_verdict(upd, asked, used, s, st)
             save_state(sid, st)
+            if out: emit('PreToolUse', out, s)
+            return
+        if mode == 'worker-bash':               # PreToolUse, matcher Bash: clean-worker Bash policy
+            s = load_settings()
+            out = worker_bash_verdict(ev, s)
             if out: emit('PreToolUse', out, s)
             return
         if mode == 'handback':                  # PreToolUse, matcher SubagentHandback

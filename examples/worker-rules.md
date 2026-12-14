@@ -1,0 +1,4 @@
+- Give a source with a link for every claim: a file path with line, a URL, or a command you ran.
+- Mark anything you did not check yourself as "not verified".
+- Do not send, publish, pay for, delete or change anything outside the work folder: no messages, uploads, pushes, database writes or account changes.
+- Write the full result into the result file you were given. Reply with only its path and a short summary.

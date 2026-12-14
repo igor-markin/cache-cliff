@@ -787,3 +787,53 @@ class WorkerModelVerdict(unittest.TestCase):
         ev = {'tool_input': {'subagent_type': 'cache-cliff:clean-worker', 'model': 'opus'}}
         self.assertIsNone(cc.worker_model_verdict(*cc.worker_model(ev, S), S, st))
         self.assertEqual(st['retries'], {'reply-x': 1})
+
+
+class WorkerBash(unittest.TestCase):
+    def ev(self, cmd, agent='cache-cliff:clean-worker'):
+        return {'agent_type': agent, 'tool_name': 'Bash', 'tool_input': {'command': cmd}}
+
+    def test_off_by_default(self):
+        out = cc.worker_bash_verdict(self.ev('ls'), S)
+        self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
+        self.assertIn('Bash is off', out['hookSpecificOutput']['permissionDecisionReason'])
+        self.assertIsNone(cc.hook_output_problems('PreToolUse', out))
+        self.assertIsNone(cc.worker_bash_verdict(self.ev('ls', agent='Explore'), S))
+        self.assertIsNone(cc.worker_bash_verdict(dict(self.ev('ls'), agent_type=None), S))   # main conversation
+
+    def test_read_only_allowed_when_on(self):
+        s = dict(S, worker_bash=True)
+        for cmd in ('ls -la', 'grep -rn x . | head', 'curl -s https://example.com', 'curl -X GET https://x',
+                    'gh pr view 3', 'gh api repos/a/b', 'git log --oneline', 'wget -qO- https://x', 'rsync -a src/ dst/'):
+            self.assertIsNone(cc.worker_bash_verdict(self.ev(cmd), s), cmd)
+
+    def test_network_write_denied_even_when_on(self):
+        s = dict(S, worker_bash=True)
+        for cmd in ('curl -X POST https://x', 'curl -XDELETE https://x', 'curl --request=PUT https://x', 'curl -d a=1 https://x',
+                    'curl --data-binary @f https://x', 'curl -F f=@x https://x', 'curl -T f https://x', 'curl --json {} https://x',
+                    'wget --post-data=a https://x', 'wget --method PATCH https://x', 'gh api -X POST repos/a/b',
+                    'gh api repos/a/b -f title=x', 'gh pr create -t x', 'git push origin main', 'ls && git push',
+                    'cat f | nc host 80', 'ssh host ls', 'scp f host:/tmp', 'rsync -a f host:/tmp', 'bash -c "curl -d x https://y"',
+                    'FOO=1 curl -d x https://y', 'sudo curl -X PUT https://y', 'echo "unbalanced', 'eval "$X"'):
+            out = cc.worker_bash_verdict(self.ev(cmd), s)
+            self.assertIsNotNone(out, cmd)
+            self.assertIn('may not send data out', out['hookSpecificOutput']['permissionDecisionReason'])
+
+
+class WorkerRules(unittest.TestCase):
+    def test_rules_file_injected_cut_and_missing(self):
+        d = tempfile.mkdtemp()
+        f = os.path.join(d, 'rules.md')
+        with open(f, 'w') as fh: fh.write('- cite sources\n- send nothing\n')
+        s = dict(S, work_dir=d, worker_rules_file=f)
+        ctx = cc.worker_start({'agent_id': 'r1', 'session_id': 's', 'cwd': d}, s, {})
+        self.assertIn(f'Rules for this task (from {f}):\n- cite sources\n- send nothing', ctx)
+        with open(f, 'w') as fh: fh.write('x' * 5000)
+        r = cc.worker_rules(s, d)
+        self.assertIn('x' * 4000 + '\n(cut at 4000 characters', r)
+        self.assertNotIn('x' * 4001, r)
+        miss = cc.worker_rules(dict(s, worker_rules_file='nope.md'), d)
+        self.assertIn('could not be read', miss)
+        self.assertIn(os.path.join(d, 'nope.md'), miss)
+        self.assertEqual(cc.worker_rules(S, d), '')
+        self.assertTrue(os.path.exists(os.path.join(cc.PLUGIN_ROOT, 'examples', 'worker-rules.md')))

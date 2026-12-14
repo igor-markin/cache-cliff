@@ -309,6 +309,38 @@
       "type": "string",
       "default": "cache-cliff: call cache-cliff:clean-worker again with model \"{used}\" (you asked for \"{asked}\"; allowed {min} to {max}, default {default}; settings worker_model_*)."
     },
+    "worker_bash": {
+      "type": "boolean",
+      "default": false
+    },
+    "worker_bash_text": {
+      "type": "string",
+      "default": "cache-cliff: Bash is off for cache-cliff:clean-worker (setting worker_bash). Use Read, Grep, Glob and Write instead."
+    },
+    "worker_net_text": {
+      "type": "string",
+      "default": "cache-cliff: cache-cliff:clean-worker may not send data out of this machine: {why}. Only read-only commands are allowed (setting worker_bash)."
+    },
+    "worker_rules_file": {
+      "type": "string",
+      "default": ""
+    },
+    "worker_rules_max_chars": {
+      "type": "number",
+      "default": 4000
+    },
+    "worker_rules_text": {
+      "type": "string",
+      "default": " Rules for this task (from {path}):\n{rules}"
+    },
+    "worker_rules_cut_text": {
+      "type": "string",
+      "default": "\n(cut at {n} characters, setting worker_rules_max_chars)"
+    },
+    "worker_rules_missing_text": {
+      "type": "string",
+      "default": " cache-cliff: the rules file {path} could not be read ({error}); setting worker_rules_file."
+    },
     "worker_model_default": {
       "type": "string",
       "default": "sonnet",
