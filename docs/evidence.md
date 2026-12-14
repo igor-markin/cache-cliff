@@ -1,0 +1,121 @@
+# Evidence: measurements and live checks
+
+Every number cache-cliff uses has one of three sources:
+- an Anthropic document, linked and quoted;
+- a measurement from your own session's transcript;
+- a setting you chose.
+
+This page records the checks behind the features. All runs were on macOS with Claude Code, Haiku 5.5 (`claude-haiku-5-5`) and Anthropic list prices. The installed copy of the plugin was disabled during each run and re-enabled after. Anything not checked is marked **not verified**.
+
+## Image tokens (14.12.2026)
+
+- **Rule:** `⌈w/28⌉ × ⌈h/28⌉` visual tokens after the reference resize ([vision docs](https://platform.claude.com/docs/en/build-with-claude/vision)).
+- **Run:** `claude -p '<read .claude-plugin/icon.png once>' --model claude-haiku-5-5 --allowedTools Read --strict-mcp-config --settings '{"disableAllHooks":true}'`. Each run read one PNG: 1024×1024 or 28×28.
+- **Measure:** the growth in context between the call before Read and the call after it, minus the model's own output before Read. A 1024×1024 PNG gave 1,450 tokens; a 28×28 PNG gave 82. The difference is **1,368** = 37 × 37 − 1 × 1, an exact match. The tool-result wrapper is 81 tokens.
+- **Cost:** $0.0058.
+- Runs with MCP servers or hooks on were noisy, by thousands of tokens: Claude Code inserts server and hook messages between calls.
+
+## Output trimming (`trim_big_output`)
+
+The setting uses PostToolUse `updatedToolOutput`, which "Replaces the tool's output with the provided value before it is sent to Claude" ([hooks](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)).
+
+| Date | Command | Result | Cost |
+|---|---|---|---|
+| 14.12 | `seq 1 20000` (106 KB) | Claude Code had already saved the output itself (`persistedOutputPath`). The hook received only 30,000 characters, so its own copy was incomplete. Fixed: such results are now left alone. Per [output limits](https://code.claude.com/docs/en/tools-reference#output-limits), past ~30,000 characters Claude gets "the path of a file saved to the session directory… plus a preview of up to 2,000 characters" | $0.0141 (with the clean-worker check) |
+| 14.12 | `seq 1 4000` (18,892 characters) | Claude saw the head, the tail and `[cache-cliff: 15,892 of 18,892 characters omitted. Full output: …]`. The saved file was complete | $0.0057 |
+
+## clean-worker agent (14.12)
+
+- **Task:** "Write the integers from 1 to 50…".
+- **Result:** Claude started `cache-cliff:clean-worker`. The agent's reply was two lines: `File: /tmp/cclive/work/integers_1_to_50.txt` and a one-line summary. The file had 50 lines. The subagent's meta file records `agentType: cache-cliff:clean-worker`.
+- **Cost:** included in the $0.0141 above.
+- `omitClaudeMd: true` was added after this run. Its effect is **not verified**.
+
+## Blocking (`on_hint: block`)
+
+The setting uses the documented `UserPromptSubmit` decision:
+- `"block"` "rejects the prompt";
+- `reason` is "Shown to the user… Not added to context";
+- "the block message shown to the user ends with `Original prompt:` and the submitted prompt" ([hooks](https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control)).
+
+Covered by end-to-end tests of the real hook command. Behaviour in a live interactive session: **not verified**.
+
+## Stats line
+
+- It is the Stop hook's `systemMessage`: "Warning message shown to the user" ([hooks](https://code.claude.com/docs/en/hooks#json-output)).
+- It was computed offline on a real transcript. Seen in a live interactive session: **not verified**. `claude -p` does not print it.
+- Shown in cloud sessions or project threads: **not verified**.
+
+## Compaction point
+
+- **Claude Code 2.1.334:** "Changed auto-compact's per-model auto setting to near 400K on most current 1M models" ([changelog](https://code.claude.com/docs/en/changelog)).
+- "On `auto` at 400K, compaction runs at about 367K tokens" ([model config](https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model)).
+- The docs also say a session may run past 400K "in some cases". The plugin cannot see that: **not verified**.
+- Project threads "don't use the size saved to your account" (same page).
+
+## Savings replay (14.12, offline, no model calls)
+
+- **Method:** `scripts/cache_cliff.py` (this branch) was replayed over the author's 1,026 local Claude Code sessions with default settings. At each hint, the replay assumes the user moved to a fresh session.
+- **Counterfactual:** after the switch, later calls read `C − (S + H)` fewer cached tokens. The first call after the switch writes `S + H`. Output is the same on both sides. Each call is priced at the tier of its own prompt.
+- **Result:** following every hint saves $199.64:
+  - 23.1% of the spend after the first hint;
+  - 3.8% of all spend.
+- **By model,** as a share of the spend after the first hint: Opus 5.5 20.8%, Sonnet 5.5 26.6%, Haiku 5.5 53.8%, Fable 5.2 0.7%.
+- **Caveat:** this models "if the hint had been followed". A fresh session may need a different number of steps.
+
+## Estimate without a transcript
+
+**Question:** can the no-transcript estimate (`estimate_without_transcript`, for Claude Projects) be on by default?
+
+**Method** (14.12, offline, free; `scripts/dev/estimate_eval.py`):
+- At each of 8,175 prompts in 771 local Claude Code sessions with enough calls, the estimate `C_est = S + chars / 2.2 + image_tokens` was compared with the real `C` from usage.
+- `chars` are counted as the hooks count them.
+- `S` was 78,086, the median of the real session starts.
+- The same hint rule was applied both ways: the estimate used the median miss rate of 1.3%, the real side its measured miss.
+
+| Measure | Result |
+|---|---|
+| Context error, absolute | median 15.2%, p90 27.9% |
+| Signed median | −14.6% (it underestimates: thinking, system and tool definitions are not seen as text) |
+| Hint decision agrees | 85.4% |
+| Estimate hints when the real rule would not | 0.5% |
+| Estimate misses a real hint | 14.1% |
+
+**Calibration** (`scripts/dev/estimate_eval.py`):
+- Sessions were split in two halves by a hash of the session id.
+- On the training half (381 sessions): `S` = 78,071 (median), miss = 1.42% (median), and `estimate_calibration` = 1.168 = median of `C_real / C_est`.
+- The other half (390 sessions, 4,677 prompts) was used only for checking:
+
+| Test half | Context error, median / p90 | Signed median | Same hint decision | False hints | Missed hints |
+|---|---|---|---|---|---|
+| Uncalibrated | 15.2% / 28.7% | −14.7% | 85.4% | 0.4% | 14.2% |
+| Calibrated (×1.168) | 7.5% / 21.0% | −0.4% | 87.3% | 4.0% | 8.7% |
+
+**Decision:** on by default, calibrated, marked ESTIMATE, with the measured error in the hint.
+- Without the estimate, sessions with no transcript get no hint at all.
+- These are Claude Code sessions. Project threads were not measured: **not verified**.
+- Set your own `chars_per_token`, `estimate_start_tokens`, `estimate_calibration` and `estimate_miss_rate` to match your work.
+
+## Languages
+
+All money and token figures come from the token counts Anthropic returns for each call, so they are exact in any language. The output-diet thresholds are in characters, like Claude Code's own output limits.
+
+Characters per token was measured on 14.12, offline and free, from the author's local transcripts. The script is `scripts/dev/chars_per_token.py`.
+
+- **Pairs:** two consecutive main-conversation model calls with exactly one text tool result between them, at least 2,000 characters long. Pairs with an extra context insert between the calls (hook context, MCP or tool deltas) were dropped.
+- **Delta:** `delta = ctx(next) − ctx(previous) − output_tokens(previous)`. That is the result's tokens plus a small wrapper.
+- **Language:** the result's letters, at least 85% Cyrillic, Hebrew or Latin.
+- **Fit:** a linear fit `delta = a + chars / r` per script.
+
+| Script | Pairs | Median chars/token | Middle half | Linear fit `r` |
+|---|---|---|---|---|
+| Latin (English; mostly code and tool output) | 7,973 | 2.25 | 2.01–2.46 | 2.29 |
+| Cyrillic (Russian) | 252 | 2.16 | 2.01–2.27 | 2.14 |
+| Hebrew | 170 | 1.38 | 1.33–1.43 | 1.36 |
+
+Limits of the method:
+- Tool results include line numbers, code and markup, so plain prose may differ.
+- Each pair includes a small wrapper; the fit's intercept is −16 to 65 tokens.
+- The samples come from one person's sessions.
+
+Use these ratios to set the character thresholds per language. For example, `long_output_chars: 3000` is about 1,300 tokens of Russian and about 2,200 tokens of Hebrew.

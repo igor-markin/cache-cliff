@@ -26,7 +26,7 @@ command output go to a file, the chat gets a summary and the path; after a tool 
 Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart);
 reset is an alias of start kept for old hook files.
 """
-import datetime, hashlib, json, os, sys, time
+import datetime, glob, hashlib, json, os, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -40,9 +40,18 @@ PRICES = {
     'claude-haiku-5-5':  [(100_000, (0.10, 0.125, 0.20, 0.01)), (None, (0.50, 0.625, 1.00, 0.05))],
 }
 
+# Output prices, USD per million tokens, same source and date; Haiku 5.5 by prompt-length tier.
+OUTPUT_PRICES = {'claude-fable-5-2': 40.00, 'claude-fable-5-1': 50.00, 'claude-opus-5-5': 20.00,
+                 'claude-sonnet-5-5': 10.00, 'claude-haiku-5-5': [(100_000, 0.50), (None, 2.50)]}
+
 # Context window in tokens. Source: https://platform.claude.com/docs/en/about-claude/models/overview (checked 2026-12-14).
 CONTEXT_WINDOWS = {'claude-fable-5-2': 1_000_000, 'claude-fable-5-1': 1_000_000, 'claude-opus-5-5': 1_000_000,
                    'claude-sonnet-5-5': 1_000_000, 'claude-haiku-5-5': 1_000_000}
+
+# Claude Code compacts before the window: on current models with a native 1M window the default `auto` is 400K.
+# Source: https://code.claude.com/docs/en/model-config#compaction-near-400k-on-a-1m-model (checked 2026-12-14).
+AUTO_COMPACT = {m: 400_000 for m in CONTEXT_WINDOWS}
+DISABLED_1M_WINDOW = 200_000   # CLAUDE_CODE_DISABLE_1M_CONTEXT=1: "compact at the 200K boundary" (same page)
 
 # Every default is either documented by Anthropic (doc link), measured from your own session, or your choice.
 DEFAULTS = {
@@ -65,25 +74,41 @@ DEFAULTS = {
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
     'diet_rule': '',            # replace the whole session-start rule; {long} and {search} are filled in
-    'trim_big_output': False,   # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
+    'trim_big_output': True,    # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
                                 # its first and last long_output_chars/2 characters and the file path
     'output_dir': '',
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
+    'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
+    'advice_cli': ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
+                   'then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. '
+                   'Short task left? Just finish here.'),
+    'advice_project': ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
+                       'and continue in a new thread with it. Short task left? Just finish here.'),
+    'handoff_prompt': ('Write a handoff so a fresh session can continue this task without this conversation. Keep it under '
+                       '{handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, '
+                       'commands and links; Decisions and constraints; Open questions. Facts only, no history. Save it to '
+                       '{work_dir}/handoff.md and reply with only the file path and one line on what is left.'),
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
     'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
     'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else the documented default 5
     # --- Documented by Anthropic ---
+    'compact_window': 0,        # 0 = detected from CLAUDE_CODE_AUTO_COMPACT_WINDOW, autoCompactWindow settings, or auto
     'context_windows': {},      # override or add models: {"id": tokens}; unknown models show no window share
+    'output_prices': {},        # override or add output prices: {"id": usd} or tiers [[up_to, usd], [null, usd]]
     'prices': {},               # override or add models: {"id": [input, w5m, w1h, hit]} or tiers [[up_to, [..]], [null, [..]]]
     'price_multiplier': 1.0,    # 1.1 for US-only inference (inference_geo), see the pricing page; scales both sums
     'image_patch_px': 28,       # visual token = 28x28 px patch: https://platform.claude.com/docs/en/build-with-claude/vision
     'image_max_edge': 2576,     # high-resolution tier (Claude 4.7 and later); standard tier: 1568
     'image_max_visual_tokens': 4784,  # high-resolution tier; standard tier: 1568
     # --- Estimate where no transcript exists (Claude Projects threads). Off: nothing there is measured ---
-    'estimate_without_transcript': False,  # on: estimate C = S + counted characters / chars_per_token
-    'chars_per_token': 0.0,     # your calibration; Anthropic publishes no fixed ratio. Required for the estimate
+    # Measured 14.12 on 771 local Claude Code sessions, calibrated on half, checked on the other half (docs/evidence.md)
+    'estimate_without_transcript': True,  # C = calibration * (start + counted characters / chars_per_token + images)
+    'chars_per_token': 2.2,     # measured: tool output 2.0–2.5 (Latin, Cyrillic), Hebrew 1.38; Anthropic publishes no ratio
+    'estimate_start_tokens': 78071,  # measured median context of a session's first call
+    'estimate_calibration': 1.168,   # measured: the estimate undercounts thinking, system prompt and tool definitions
+    'estimate_miss_rate': 0.0142,    # measured median cache miss rate
 }
 
 STATE_DIR = os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff')
@@ -241,23 +266,57 @@ def tally(st, m, now):
     st['last'] = now
 
 
+PLUGIN_ID = 'cache-cliff@cache-cliff'
+
+
+def _cast(v, e):
+    if isinstance(v, bool): return e if isinstance(e, bool) else str(e).strip().lower() in ('1', 'true', 'yes', 'on')
+    if isinstance(v, (int, float)) and not isinstance(v, bool): return type(v)(float(e))
+    if isinstance(v, list): return e if isinstance(e, list) else [x.strip() for x in str(e).split(',') if x.strip()]
+    return e
+
+
+def load_settings_sources(env=os.environ):
+    """{key: (value, source)}. Precedence: CACHE_CLIFF_* env > plugin options (/plugin configure: hook env
+    CLAUDE_PLUGIN_OPTION_*, or pluginConfigs in ~/.claude/settings.json) > <project>/.claude/cache-cliff.json >
+    ~/.claude/cache-cliff.json > default."""
+    home = env.get('HOME') or os.path.expanduser('~')
+    out = {k: (v, 'default') for k, v in DEFAULTS.items()}
+    for path, label in ((os.path.join(home, '.claude', 'cache-cliff.json'), '~/.claude/cache-cliff.json'),
+                        (os.path.join(env.get('CLAUDE_PROJECT_DIR', '.'), '.claude', 'cache-cliff.json'),
+                         '<project>/.claude/cache-cliff.json')):
+        try:
+            with open(path, encoding='utf-8') as f:
+                for k, v in json.load(f).items(): out[k] = (v, label)
+        except (OSError, ValueError, AttributeError): pass
+    try:
+        with open(os.path.join(home, '.claude', 'settings.json'), encoding='utf-8') as f:
+            opts = ((json.load(f).get('pluginConfigs') or {}).get(PLUGIN_ID) or {}).get('options') or {}
+    except (OSError, ValueError, AttributeError): opts = {}
+    for k, v in DEFAULTS.items():
+        if isinstance(v, dict): continue
+        for val, label in ((opts.get(k), 'plugin options'), (env.get('CLAUDE_PLUGIN_OPTION_' + k.upper()), 'plugin options'),
+                           (env.get('CACHE_CLIFF_' + k.upper()), 'env CACHE_CLIFF_' + k.upper())):
+            if val in (None, ''): continue
+            try: out[k] = (_cast(v, val), label)
+            except ValueError: pass
+    return out
+
+
 def load_settings(env=os.environ):
-    s = dict(DEFAULTS)
-    for path in (os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff.json'),
-                 os.path.join(env.get('CLAUDE_PROJECT_DIR', '.'), '.claude', 'cache-cliff.json')):
-        try:
-            with open(path, encoding='utf-8') as f: s.update(json.load(f))
-        except (OSError, ValueError): pass
-    for k, v in DEFAULTS.items():   # plugin options (/config) win over files; CACHE_CLIFF_* env wins over all
-        e = env.get('CACHE_CLIFF_' + k.upper()) or env.get('CLAUDE_PLUGIN_OPTION_' + k.upper())
-        if e in (None, '') or isinstance(v, dict): continue
-        try:
-            if isinstance(v, bool): s[k] = e.strip().lower() in ('1', 'true', 'yes', 'on')
-            elif isinstance(v, (int, float)): s[k] = type(v)(float(e))
-            elif isinstance(v, list): s[k] = [x.strip() for x in e.split(',') if x.strip()]
-            else: s[k] = e
-        except ValueError: pass
-    return s
+    return {k: v for k, (v, _) in load_settings_sources(env).items()}
+
+
+def settings_report(env=os.environ):
+    """Markdown table of every effective setting, its source, and how to change it."""
+    rows = ['| Setting | Value | Source |', '|---|---|---|']
+    for k, (v, src) in load_settings_sources(env).items():
+        val = json.dumps(v, ensure_ascii=False)
+        if len(val) > 80: val = val[:77] + '…'
+        rows.append(f'| `{k}` | `{val}` | {src} |')
+    return ('cache-cliff settings, highest priority first: `CACHE_CLIFF_<NAME>` environment variable; plugin options '
+            '(`/plugin configure cache-cliff@cache-cliff`); `<project>/.claude/cache-cliff.json`; '
+            '`~/.claude/cache-cliff.json`; default. Lists are comma-separated in env.\n\n' + '\n'.join(rows))
 
 
 def _ts(s):
@@ -340,17 +399,83 @@ def window(model, s):
     return (s.get('context_windows') or {}).get(model) or CONTEXT_WINDOWS.get(model) or 0
 
 
+def _tokens(v):
+    """'400k', '1M', 200000, 'auto' -> int or 'auto' or None."""
+    if v is None or v == '': return None
+    if isinstance(v, (int, float)): return int(v)
+    t = str(v).strip().lower()
+    if t == 'auto': return 'auto'
+    try: return int(float(t[:-1]) * (1000 if t[-1] == 'k' else 1_000_000)) if t[-1] in 'km' else int(float(t))
+    except ValueError: return None
+
+
+def _settings_files(env):
+    proj = env.get('CLAUDE_PROJECT_DIR', '.')
+    for p in (os.path.join(proj, '.claude', 'settings.local.json'), os.path.join(proj, '.claude', 'settings.json'),
+              os.path.join(env.get('HOME') or os.path.expanduser('~'), '.claude', 'settings.json')):
+        try:
+            with open(p, encoding='utf-8') as f: yield json.load(f)
+        except (OSError, ValueError): continue
+
+
+def compact_window(model, s, env=os.environ):
+    """(tokens, source) at which Claude Code compacts this session, from what is configured:
+    your compact_window setting, CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, then
+    modelSettings[model].autoCompactWindow / autoCompactWindow in settings files (local, project, user),
+    else the documented `auto`. A size saved only to your claude.ai account is not visible here."""
+    win = window(model, s)
+    cap = (lambda n: min(n, win) if win else n)
+    if s.get('compact_window'): return cap(int(s['compact_window'])), 'your setting'
+    files = list(_settings_files(env))
+    envs = [env] + [f.get('env') or {} for f in files]
+    off = any(str(e.get(k, '')).strip() in ('1', 'true') for e in envs for k in ('DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT'))
+    if off or any(f.get('autoCompactEnabled') is False for f in files):
+        return (win, 'auto-compact off') if win else (0, '')
+    for e in envs:
+        v = _tokens(e.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'))
+        if isinstance(v, int): return cap(v), 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+    if any(str(e.get('CLAUDE_CODE_DISABLE_1M_CONTEXT', '')).strip() in ('1', 'true') for e in envs) and win >= 1_000_000:
+        return DISABLED_1M_WINDOW, 'CLAUDE_CODE_DISABLE_1M_CONTEXT'
+    for f in files:
+        for v in (((f.get('modelSettings') or {}).get(model) or {}).get('autoCompactWindow'), f.get('autoCompactWindow')):
+            v = _tokens(v)
+            if isinstance(v, int): return cap(v), 'autoCompactWindow'
+            if v == 'auto': break
+    if model in AUTO_COMPACT: return AUTO_COMPACT[model], 'auto'
+    return (win, 'window') if win else (0, '')
+
+
+def subagents(path, s, since=0):
+    """Subagent runs of this session from <session>/subagents/agent-*.jsonl: [(type, usd or None, at_first)]."""
+    d = path[:-len('.jsonl')] + os.sep + 'subagents' if path.endswith('.jsonl') else ''
+    runs = []
+    for f in sorted(glob.glob(os.path.join(d, 'agent-*.jsonl'))) if d else []:
+        try:
+            with open(f[:-len('.jsonl')] + '.meta.json', encoding='utf-8') as m: kind = json.load(m).get('agentType') or '?'
+        except (OSError, ValueError): kind = '?'
+        calls = all_calls(f, sidechains=True)
+        if not calls: continue
+        usd = [call_cost(mo, u, s) for _, mo, u in calls]
+        runs.append((kind, None if None in usd else sum(usd), calls[0][0],
+                     sum(x for (at, _, _), x in zip(calls, usd) if x is not None and at >= since)))
+    return runs
+
+
 def cache_state(pause, ttl):
     """'expired' after an idle break longer than the TTL, else whole minutes of the TTL left."""
     return 'expired' if pause > ttl else f'warm, {int(ttl - pause)} of {ttl} min left'
 
 
-def advice(where):
-    if where == 'project':
-        return ('If the task is long: finish the current action, write a short handoff (done / left / key files) '
-                'and continue in a new thread with it. Short task left? Just finish here.')
-    return ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
-            'then /clear and paste it — or /compact. Short task left? Just finish here.')
+def advice(where, s=None):
+    s = s or DEFAULTS
+    t = s.get('advice_project' if where == 'project' else 'advice_cli') or DEFAULTS['advice_project' if where == 'project' else 'advice_cli']
+    return t
+
+
+def handoff_prompt(s):
+    t = s.get('handoff_prompt') or DEFAULTS['handoff_prompt']
+    try: return t.format(handoff_tokens=s['handoff_tokens'], work_dir=s.get('work_dir') or '.claude/cache-cliff/work')
+    except (KeyError, IndexError, ValueError): return t
 
 
 def decide(ev, s, now=None, state=None, env=os.environ):
@@ -367,12 +492,12 @@ def decide(ev, s, now=None, state=None, env=os.environ):
             return None, f'{where} measured C={c} waiting for {s["miss_rate_min_calls"]} calls to measure miss (have {len(calls)})'
     else:   # no transcript: only with your explicit estimate settings
         if not s.get('estimate_without_transcript'): return None, f'{where} no transcript; estimate off'
-        if not (s.get('chars_per_token') and s.get('fresh_start_tokens')):
-            return None, f'{where} no transcript; estimate needs chars_per_token and fresh_start_tokens'
+        if not s.get('chars_per_token'): return None, f'{where} no transcript; estimate needs chars_per_token'
         if not st.get('chars') and not st.get('image_tokens'): return None, f'{where} no transcript, nothing counted yet'
-        S = s['fresh_start_tokens']
-        c = int(S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0))
-        miss = s['miss_rate']
+        S = s['fresh_start_tokens'] or s['estimate_start_tokens']
+        k = s.get('estimate_calibration') or 1.0
+        c = int(k * (S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0)))
+        miss = s['miss_rate'] or s['estimate_miss_rate']
         ttl = s['cache_ttl_minutes'] or 5
         model = s['default_model']
         last, est = st.get('prev_last'), True
@@ -388,18 +513,19 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     if not go: return None, line
     st['hinted_c'], st['hinted_at'], st['hint_cold'] = c, now, pause > ttl
     cold = f'The cache expired ({int(pause)} min idle, TTL {ttl} min), so this turn re-writes it. ' if pause > ttl else ''
-    win = window(model, s)
-    share = f', {c / win:.1%} of the {win:,}-token context window' if win else ''
+    cw, src = compact_window(model, s, env)
+    share = f', {c / cw:.1%} of the {cw:,} tokens where Claude Code compacts ({src})' if cw else ''
     warm = '' if pause > ttl else f' Cache {cache_state(pause, ttl)}.'
     if est:
-        how = (f'ESTIMATE from your settings, no transcript here: {S:,} start tokens + counted characters / '
-               f'{s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens')
+        how = (f'ESTIMATE, no transcript here: {s.get("estimate_calibration") or 1.0} × ({S:,} start tokens + counted '
+               f'characters / {s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens); measured error: '
+               f'median 7.5%, p90 21%')
         if st.get('unsized'): how += f'; {st["unsized"]} attachment(s) of unknown size not included'
     else:
         how = f'measured from this session, cache miss {miss:.1%}'
     msg = (f'🧗 cache-cliff: {cold}Each step re-reads {c:,} tokens ({how}{share}).{warm} '
            f'Your next {s["steps_ahead"]} steps (setting steps_ahead) cost ${stay:.2f} here vs ${fresh:.2f} '
-           f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where))
+           f'in a fresh session of {S:,} + {H:,} handoff tokens (Anthropic list prices, {model}). ' + advice(where, s))
     return msg, line
 
 
@@ -454,6 +580,7 @@ def trim_output(ev, st, s, sid):
     if not s.get('trim_big_output') or ev.get('tool_name') != 'Bash' or not isinstance(r, dict): return None
     out, err = r.get('stdout'), r.get('stderr') or ''
     if not isinstance(out, str) or not isinstance(err, str) or r.get('isImage'): return None
+    if r.get('persistedOutputPath'): return None    # Claude Code already saved it whole and shows a short preview
     n = len(out) + len(err)
     if n <= s['big_tool_output_chars']: return None
     d = os.path.expanduser(s.get('output_dir') or os.path.join(STATE_DIR, 'out'))
@@ -472,16 +599,96 @@ def trim_output(ev, st, s, sid):
     return dict(r, stdout=cut(out, half), stderr=cut(err, half))
 
 
+def call_cost(model, u, s):
+    """USD of one model call from its own usage fields at list prices, or None for a model without prices."""
+    own, outs = s.get('prices') or {}, s.get('output_prices') or {}
+    if model not in own and model not in PRICES: return None
+    o = outs.get(model, OUTPUT_PRICES.get(model))
+    if o is None: return None
+    n = ctx(u)
+    inp, w5, w1, hit = rates(model, s, n)
+    if not isinstance(o, (int, float)):
+        o = next((v for up, v in o if up is None or n <= up), o[-1][1])
+    cr = u.get('cache_creation') or {}
+    e5, e1 = cr.get('ephemeral_5m_input_tokens'), cr.get('ephemeral_1h_input_tokens')
+    if e5 is None and e1 is None: e5, e1 = u.get('cache_creation_input_tokens') or 0, 0
+    usd = ((u.get('input_tokens') or 0) * inp + (e5 or 0) * w5 + (e1 or 0) * w1
+           + (u.get('cache_read_input_tokens') or 0) * hit + (u.get('output_tokens') or 0) * o) / 1e6
+    return usd * (s.get('price_multiplier') or 1.0)
+
+
+def all_calls(path, sidechains=False):
+    """Every main-conversation model call in the transcript, compactions included: [(epoch, model, usage)]."""
+    out, seen = [], {}
+    with open(path, encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            try: d = json.loads(line)
+            except ValueError: continue
+            m = d.get('message') or {}
+            if (d.get('isSidechain') and not sidechains) or d.get('type') != 'assistant' or not isinstance(m, dict) or not m.get('usage'): continue
+            at = _ts(d.get('timestamp'))
+            if at is None: continue
+            k = m.get('id') or d.get('uuid')
+            row = (at, (m.get('model') or '').split('[')[0], m['usage'])
+            if k in seen: out[seen[k]] = row
+            else: seen[k] = len(out); out.append(row)
+    return out
+
+
+def money(x):
+    return f'${x:,.2f}' if x >= 0.01 else f'${x:,.4f}'
+
+
+def stats_line(ev, s, st, now=None, env=os.environ):
+    """One line after each reply: context vs the compaction point and window, cache expiry time, this turn's and
+    the session's cost at list prices (subagents included), and the two sums for the next steps."""
+    now = now or time.time()
+    path = ev.get('transcript_path') or ''
+    if not s.get('stats_line') or not path or not os.path.exists(path): return None
+    calls, last = read_usage(path)
+    if not calls: return None
+    c, S, miss, ttl, model = measure(calls, s)
+    every = all_calls(path)
+    costs_ = [call_cost(m, u, s) for _, m, u in every]
+    turn_at = st.get('turn_at') or 0
+    runs = subagents(path, s, since=turn_at)
+    unpriced = sum(1 for x in costs_ if x is None) + sum(1 for r in runs if r[1] is None)
+    win = window(model, s)
+    cw, src = compact_window(model, s, env)
+    head = f'🧗 {c:,} tokens'
+    if src == 'auto-compact off': head += f' · window {cw:,}, {c / cw:.0%} used (auto-compact off)'
+    elif cw: head += f' · compacts at {cw:,}' + (f' ({src})' if src != 'window' else '') + f', {c / cw:.0%} used'
+    if win and win != cw: head += f' · window {win:,}'
+    parts = [head]
+    until = time.strftime('%H:%M', time.localtime((last or now) + ttl * 60))
+    parts.append(f'cache warm until {until}' if (now - (last or now)) / 60 <= ttl else 'cache expired')
+    turn = sum(x for (at, _, _), x in zip(every, costs_) if at >= turn_at and x is not None) + sum(r[3] for r in runs)
+    parts.append(f'this turn {money(turn)}')
+    total = sum(x for x in costs_ if x is not None) + sum(r[1] for r in runs if r[1] is not None)
+    parts.append(f'session {money(total)}' + (f' (+{unpriced} without a list price)' if unpriced else ''))
+    if runs:
+        kinds = {}
+        for r in runs: kinds[r[0]] = kinds.get(r[0], 0) + 1
+        what = ', '.join(f'{n} {k}' for k, n in sorted(kinds.items(), key=lambda x: -x[1]))
+        parts.append(f'subagents {len(runs)} ({what}) {money(sum(r[1] for r in runs if r[1] is not None))}')
+    if miss is not None:
+        stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
+                            rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+        parts.append(f'next {s["steps_ahead"]}: {money(stay)} here / {money(fresh)} fresh')
+    return ' · '.join(parts)
+
+
 def statusline(ev, s):
     """One line for Claude Code's status line: context vs window, cache state, and the two sums."""
     path = ev.get('transcript_path') or ''
     calls, last = (read_usage(path) if path and os.path.exists(path) else ([], None))
     if not calls: return '🧗 cache-cliff: waiting for the first model call'
     c, S, miss, ttl, model = measure(calls, s)
-    cw = ev.get('context_window') or {}
-    win = cw.get('context_window_size') or window(model, s)
+    win = (ev.get('context_window') or {}).get('context_window_size') or window(model, s)
+    cw, src = compact_window(model, s)
     pause = (time.time() - (last or time.time())) / 60
-    line = f'🧗 {c:,}' + (f' / {win:,} ({c / win:.0%})' if win else '') + f' · cache {cache_state(pause, ttl)}'
+    line = f'🧗 {c:,}' + (f' / {cw:,} until compaction ({c / cw:.0%})' if cw else '') \
+        + (f' · window {win:,}' if win and win != cw else '') + f' · cache {cache_state(pause, ttl)}'
     if miss is None: return line + f' · measuring ({len(calls)}/{s["miss_rate_min_calls"]} calls)'
     stay, fresh = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s, c),
                         rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
@@ -491,6 +698,12 @@ def statusline(ev, s):
 def main():
     try:
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
+        if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin
+            print(handoff_prompt(load_settings()))
+            return
+        if mode == 'settings':                  # for the /cache-cliff:settings skill; no stdin
+            print(settings_report())
+            return
         ev = json.load(sys.stdin)
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
         st = load_state(sid)
@@ -528,9 +741,12 @@ def main():
             s = load_settings()
             tally(st, measure_size(ev.get('last_assistant_message'), s), now)
             save_state(sid, st)
+            line = stats_line(ev, s, st, now)
+            if line: print(json.dumps({'systemMessage': line}, ensure_ascii=False))
             return
         s = load_settings()
         st['prev_last'] = st.get('last')
+        st['turn_at'] = now                     # this turn's calls are the ones after this moment
         tally(st, measure_size(ev.get('prompt'), s), now)
         ph = prompt_hash(ev.get('prompt'))
         resent = st.pop('blocked_hash', None) == ph     # the message we stopped, sent again: let it through

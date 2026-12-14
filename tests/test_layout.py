@@ -38,3 +38,13 @@ class Agents(unittest.TestCase):
         self.assertTrue(fields['description'].strip())
         for banned in ('hooks', 'mcpServers', 'permissionMode'):   # ignored for plugin subagents
             self.assertNotIn(banned, fields)
+
+
+class Skills(unittest.TestCase):
+    def test_handoff_skill_calls_the_script(self):
+        with open(os.path.join(ROOT, 'skills', 'handoff', 'SKILL.md')) as f: t = f.read()
+        self.assertIn('name: handoff', t)
+        self.assertIn('${CLAUDE_PLUGIN_ROOT}/scripts/cache_cliff.py" handoff-prompt', t)
+        out = subprocess.run(['python3', os.path.join(ROOT, 'scripts', 'cache_cliff.py'), 'handoff-prompt'],
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+        self.assertIn('handoff.md', out)
