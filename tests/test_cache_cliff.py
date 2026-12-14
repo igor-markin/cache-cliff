@@ -770,6 +770,37 @@ class StatsWithoutTranscript(unittest.TestCase):
         self.assertIsNone(cc.stats_line(ev, dict(S, stats_line=False), {'chars': 22000}, now=now, env={}))
 
 
+class StatsInReply(unittest.TestCase):
+    """Projects does not show the Stop hook's systemMessage (measured 2026-12-14): Claude gets the line at each prompt."""
+    def run_prompt(self, env, settings=None):
+        import subprocess, tempfile
+        d = tempfile.mkdtemp()
+        e = {k: v for k, v in os.environ.items() if not k.startswith(('CACHE_CLIFF_', 'CLAUDE_PLUGIN_OPTION_', 'CLAUDE_CODE_'))}
+        e.update(env, HOME=d)
+        if settings is not None:
+            os.makedirs(os.path.join(d, '.claude'), exist_ok=True)
+            with open(os.path.join(d, '.claude', 'cache-cliff.json'), 'w') as f: json.dump(settings, f)
+        r = subprocess.run([sys.executable, cc.__file__, 'prompt'], input=json.dumps(
+            {'session_id': 'sir', 'hook_event_name': 'UserPromptSubmit', 'transcript_path': '', 'prompt': 'x' * 30000}),
+            capture_output=True, text=True, env=e, cwd=d)
+        return r.stdout
+
+    def test_projects_gets_the_line(self):
+        out = json.loads(self.run_prompt({'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}))
+        ctx = out['hookSpecificOutput']['additionalContext']
+        self.assertRegex(ctx, r'end your reply to the person with this line, verbatim.*: 🧗 ESTIMATE \(no transcript\) ')
+        self.assertIsNone(cc.hook_output_problems('UserPromptSubmit', out))
+
+    def test_cli_and_off_do_not(self):
+        self.assertNotIn('end your reply', self.run_prompt({}))
+        self.assertNotIn('end your reply', self.run_prompt({'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}, {'stats_in_reply': 'off'}))
+
+    def test_time_zone(self):
+        self.assertEqual(cc.clock(dict(S, time_zone='Asia/Jerusalem'), 1797247500.0), '13:25')
+        self.assertEqual(cc.clock(dict(S, time_zone='UTC'), 1797247500.0), '11:25')
+        self.assertEqual(cc.clock(dict(S, time_zone='No/Such'), 1797247500.0), time.strftime('%H:%M', time.localtime(1797247500.0)))
+
+
 class WorkerModelVerdict(unittest.TestCase):
     def test_deny_names_the_model_then_gives_up(self):
         st = {}

@@ -79,6 +79,10 @@ DEFAULTS = {
     'output_dir': '',
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
+    'stats_in_reply': 'auto',   # 'on': also hand Claude the stats line at each prompt to end its reply with (for surfaces
+                                # that do not show hook messages); 'off': never; auto = on in Projects
+    'stats_in_reply_text': ('cache-cliff: end your reply to the person with this line, verbatim, on a line of its own '
+                            '(setting stats_in_reply): {line}'),
     'advice_cli': ('If the task is long: finish the current action, write a short handoff (done / left / key files), '
                    'then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. '
                    'Short task left? Just finish here.'),
@@ -191,6 +195,7 @@ DEFAULTS = {
         'status_waiting': 'cache-cliff: waiting for the first model call',
     },
     'time_format': '%H:%M',     # cache expiry time in the stats line
+    'time_zone': '',            # IANA zone for that time, e.g. "Asia/Jerusalem"; '' = the system's local time
     'money_small_below': 0.01,  # sums below this show 4 decimals instead of 2
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
@@ -383,6 +388,7 @@ def _cast(v, e):
 
 ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired'],
          'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
+         'stats_in_reply': ['auto', 'on', 'off'],
          'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
          'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
@@ -626,6 +632,24 @@ def subagents(path, s, since=0):
 def cache_state(pause, ttl, s=DEFAULTS):
     """'expired' after an idle break longer than the TTL, else whole minutes of the TTL left."""
     return text(s, 'cache_expired_text') if pause > ttl else text(s, 'cache_warm_text', left=int(ttl - pause), ttl=ttl)
+
+
+def clock(s, ts):
+    """ts formatted with time_format in time_zone (the system's local time when empty or unknown)."""
+    fmt = s.get('time_format') or '%H:%M'
+    tz = s.get('time_zone') or ''
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            import datetime
+            return datetime.datetime.fromtimestamp(ts, ZoneInfo(tz)).strftime(fmt)
+        except Exception: pass
+    return time.strftime(fmt, time.localtime(ts))
+
+
+def stats_in_reply(s):
+    v = s.get('stats_in_reply', 'auto')
+    return surface(s) == 'project' if v == 'auto' else v == 'on'
 
 
 def text(s, key, **kw):
@@ -1385,7 +1409,7 @@ def stats_line(ev, s, st, now=None, env=os.environ):
     for r in runs: kinds[r[0]] = kinds.get(r[0], 0) + 1
     d = dict(c=c, cw=cw, src=src, win=win, turn=turn, total=total, unpriced=unpriced, runs=len(runs),
              kinds=sorted(kinds.items(), key=lambda x: -x[1]), runs_usd=sum(r[1] for r in runs if r[1] is not None),
-             until=time.strftime(s.get('time_format') or '%H:%M', time.localtime((last or now) + ttl * 60)),
+             until=clock(s, (last or now) + ttl * 60),
              warm=(now - (last or now)) / 60 <= ttl, stay=None, fresh=None)
     if miss is not None:
         d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
@@ -1401,7 +1425,7 @@ def estimated_stats_line(ev, s, st, now, env=os.environ):
     cw, src = compact_window(model, s, env)
     last = st.get('last') or now
     d = dict(c=c, cw=cw, src=src, win=window(model, s), turn=None, total=None, unpriced=0, runs=0, kinds=[], runs_usd=0,
-             until=time.strftime(s.get('time_format') or '%H:%M', time.localtime(last + ttl * 60)),
+             until=clock(s, last + ttl * 60),
              warm=(now - last) / 60 <= ttl, est=True)
     d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                                   rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
@@ -1548,7 +1572,13 @@ def main():
                 with open(os.path.expanduser(s['log_file']), 'a', encoding='utf-8') as f:
                     f.write(fmt_log_line(line) + '\n')
             except OSError: pass
-        if not msg: return
+        extra = ''
+        if stats_in_reply(s):
+            sl = stats_line(ev, s, st, now)
+            if sl: extra = checked(s, 'stats in reply', text(s, 'stats_in_reply_text', line=sl), 'stats_in_reply_text', one_line=True)
+        if not msg:
+            if extra: emit('UserPromptSubmit', {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': extra}}, s)
+            return
         if block:
             emit('UserPromptSubmit', {'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'block_text'), 'block_text')}, s)
             return
@@ -1557,7 +1587,9 @@ def main():
         out = {}
         if show in ('user', 'both'): out['systemMessage'] = msg
         if show in ('model', 'both'):
-            out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': msg}
+            out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': msg + ('\n\n' + extra if extra else '')}
+        elif extra:
+            out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': extra}
         emit('UserPromptSubmit', out, s)
     except Exception:
         pass   # a hint is never worth a broken prompt

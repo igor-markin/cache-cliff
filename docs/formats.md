@@ -10,7 +10,7 @@ Common rules:
 - **Numbers:** thousands separator `,` (`286,884`).
 - **Money:** US dollars at Anthropic list prices, `$1,234.56`. Sums below `money_small_below` (0.01) show 4 decimals (`$0.0042`).
 - **Percentages:** whole (`72%`) in the stats and status lines, one decimal (`88.8%`) in the hint.
-- **Times:** local `HH:MM` in the stats line (`time_format`). ISO 8601 with the time zone in files (`2026-12-14T12:05:00+02:00`). UTC with `Z` in the log.
+- **Times:** local `HH:MM` in the stats line (`time_format`, in `time_zone` when set). ISO 8601 with the time zone in files (`2026-12-14T12:05:00+02:00`). UTC with `Z` in the log.
 - **Text templates:** `{name}` fields are filled in. A template with an unknown field falls back to the default text.
 
 The runtime check is `checked()`. An output is emitted only if:
@@ -34,7 +34,7 @@ cache-cliff: the stats line was not shown because it is malformed: it has the un
 | [Block reason](#block-reason) | `main` → `checked` | `block_text` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
 | [Nudge](#nudge) | `fmt_nudge` | `nudge_text` | `Golden.test_nudge` | `checked`, one line | — |
 | [Output-diet rule](#output-diet-rule) | `diet_rule` | `diet_rule`, `worker_note` | `Golden.test_diet_rule_and_block_text` | `checked` | — |
-| [Stats line](#stats-line) | `fmt_stats` | `stats_parts`, `stats_separator`, `stats_texts`, `time_format`, `money_small_below` | `Golden.test_stats_line_*` | `checked`, one line | — |
+| [Stats line](#stats-line) | `fmt_stats` | `stats_parts`, `stats_separator`, `stats_texts`, `time_format`, `time_zone`, `money_small_below`, `stats_in_reply_text` | `Golden.test_stats_line_*` | `checked`, one line | — |
 | [Status line](#status-line) | `fmt_status` | `stats_texts` (`status_*`), `stats_separator` | `Golden.test_status_line` | `checked`, one line | — |
 | [Trim marker](#trim-marker) | `fmt_trim_marker` | `trim_marker`, `trim_keep_chars` | `Golden.test_trim_marker`, `Texts.test_trim_keep_and_marker` | `checked`, one line | — |
 | [Handoff file](#handoff-file) | template + Claude | `handoff_*` | `StrictFiles.*` | — | `validate_doc` after every Write/Edit |
@@ -93,7 +93,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 
 ## Stats line
 
-One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Whether Projects renders it is not verified ([evidence](evidence.md#stats-line)).
+One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: end your reply to the person with this line, verbatim, on a line of its own (setting stats_in_reply): {line}`), one line, and Claude ends its reply with it. That line is as of the prompt.
 
 ```text
 {prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}

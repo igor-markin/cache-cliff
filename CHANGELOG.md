@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-14
+
+### Added
+- `stats_in_reply` (`auto` = on in Claude Projects): at each prompt Claude gets the stats line and ends its reply with it. Projects does not show the Stop hook's `systemMessage`: measured 2026-12-14, the hook ran (`stop` logged at 11:23:32Z, v0.2.2) and its line was not shown under the reply.
+- `time_zone`: IANA zone for the cache expiry time in the stats line; cloud containers run in UTC.
+
 ### Documentation
 - docs/subagents.md: why clean-worker keeps WebFetch and WebSearch, the read-only residual risk where a proxy adds credentials, and how to deny hosts.
 
@@ -83,7 +89,9 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.3
+[0.2.2]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.2
 [0.2.1]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.1
 [0.2.0]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.0
 [0.1.0]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.1.0

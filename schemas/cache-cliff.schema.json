@@ -122,6 +122,19 @@
       "type": "boolean",
       "default": true
     },
+    "stats_in_reply": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "stats_in_reply_text": {
+      "type": "string",
+      "default": "cache-cliff: end your reply to the person with this line, verbatim, on a line of its own (setting stats_in_reply): {line}"
+    },
     "advice_cli": {
       "type": "string",
       "default": "If the task is long: finish the current action, write a short handoff (done / left / key files), then /clear and paste it — or /compact. The /cache-cliff:handoff command writes it for you. Short task left? Just finish here."
@@ -505,6 +518,10 @@
     "time_format": {
       "type": "string",
       "default": "%H:%M"
+    },
+    "time_zone": {
+      "type": "string",
+      "default": ""
     },
     "money_small_below": {
       "type": "number",
