@@ -74,3 +74,15 @@ Turning them off:
 | Plugin hooks inside it | yes: "Hooks from settings files, managed policy settings, and plugins also run inside subagents" ([hooks](https://code.claude.com/docs/en/hooks)) | yes, the same |
 
 **Seen live (14.12, Haiku 5.5):** a running clean-worker still gets the git status snapshot and the MCP server instructions; `omitClaudeMd` does not remove them ([evidence](evidence.md#clean-worker-through-subagenthandback-2026-12-14-1240-israel-time)). **Not verified:** how many tokens its system prompt takes.
+
+## 5. clean-worker model
+
+`cache-cliff:clean-worker` has no `model:` of its own, so by default it runs on the caller's model. cache-cliff makes the choice explicit and bounded:
+
+1. **Rule:** the session-start rule (`worker_model_rule`, after `worker_note`) tells Claude to pass the Agent tool's `model` by difficulty: `haiku` to find, extract, reformat or count; `sonnet` for research, reviews, analysis and ordinary code; `opus` for architecture, hard reasoning and disputed decisions.
+2. **Range:** a PreToolUse hook on the Agent tool (matcher `Agent|Task`) looks only at calls with `subagent_type: cache-cliff:clean-worker`. No model → `worker_model_default` (`sonnet`). A model below `worker_model_min` (`haiku`) or above `worker_model_max` (`opus`) is moved to that bound. The hook denies the call (`permissionDecision: deny`, [hooks: PreToolUse decision control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control)) with `worker_model_text`, which names the model to use, and Claude calls again with it. After `validate_retries` denials for the same model the call goes through as asked. Every choice is written to `log_file` as `worker model asked=… used=… range=…`.
+   - Why not `updatedInput`: in a live run on 2026-12-14 the rewritten Agent input was refused by auto mode (`auto_mode_unchecked`) and the subagent did not start ([evidence](evidence.md#clean-worker-model-range-2026-12-14)).
+   - Cost: a denied call costs Claude one more short step.
+3. **Order** (cheapest first, by list prices): haiku < sonnet < opus < fable. Full model ids are matched by family (`claude-opus-5-5` → opus).
+
+cache-cliff does not judge difficulty itself: Claude does, by the rule. The plugin only keeps the result within your range. Live check: [evidence](evidence.md#clean-worker-model-range-2026-12-14).

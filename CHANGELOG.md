@@ -5,7 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-14
+
 ### Added
+- clean-worker model by difficulty: the session-start rule (`worker_model_rule`) tells Claude to pass `haiku`, `sonnet` or `opus`; a PreToolUse hook on the Agent tool keeps the choice within `worker_model_min`..`worker_model_max` and uses `worker_model_default` (`sonnet`) when none is named, by denying the call once with the model to use (`worker_model_text`); every choice is logged.
 - The hint shows the share of the model's context window in use (sizes from the models overview, setting `context_windows`) and the cache state: warm with minutes left of the TTL, or expired.
 - A stats line after every reply (Stop hook `systemMessage`, setting `stats_line`, on by default): context vs window, when the cache expires, this turn's and the session's cost at list prices, and the next-steps sums. Output prices added from the pricing page.
 - Context is shown against the point where Claude Code compacts (read from `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `autoCompactWindow`, `modelSettings`, `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `DISABLE_AUTO_COMPACT`; default `auto` = 400K on 1M models since Claude Code 2.1.334) and against the model window. New setting `compact_window`.
@@ -31,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price for Claude Fable 5.1 (input $10, 5m write $12.50, 1h write $20, cache hit $0.25 per MTok, from the pricing page, checked 2026-12-14).
 
 ### Fixed
+- The stats line was never shown without a transcript (claude.ai project threads): `stats_line()` returned nothing there. It is now built from the hint's estimate and starts with `ESTIMATE (no transcript)` (setting `estimate_without_transcript`).
 - The no-transcript estimate logged and priced `default_model` (claude-opus-5-5) for a session on another model, e.g. at a resumed session's first prompt. The model is now taken from PostToolUse and Stop payloads; without one it is shown as `unknown`.
 
 ## [0.2.1] — unreleased

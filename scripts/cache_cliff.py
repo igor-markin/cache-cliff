@@ -140,6 +140,15 @@ DEFAULTS = {
     'worker_note': (' For a self-contained task with a long result, you can delegate it to the cache-cliff:clean-worker '
                     'agent: give it the whole task and the work folder {work}; it returns only a file path and a short '
                     'summary.'),   # '' = do not mention the agent
+    'worker_model_rule': (' Choose its model by difficulty with the Agent tool\'s model parameter: haiku to find, extract, '
+                          'reformat or count; sonnet for research, reviews, analysis and ordinary code; opus for '
+                          'architecture, hard reasoning and disputed decisions. cache-cliff keeps the choice between {min} and {max} and uses '
+                          '{default} when you name none.'),   # '' = no rule; the range below still applies
+    'worker_model_text': ('cache-cliff: call cache-cliff:clean-worker again with model "{used}" (you asked for '
+                          '"{asked}"; allowed {min} to {max}, default {default}; settings worker_model_*).'),
+    'worker_model_default': 'sonnet',   # clean-worker model when the caller names none; '' = the caller's model
+    'worker_model_min': 'haiku',        # cheapest model clean-worker may run on
+    'worker_model_max': 'opus',         # most expensive model clean-worker may run on
     'nudge_text': ('cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time '
                    'write long output to a file and read only what you need with {search}; keep chat replies under '
                    '{long} characters with a file link for the rest.'),
@@ -152,6 +161,7 @@ DEFAULTS = {
     'stats_texts': {             # stats line and status line pieces; set only the keys you change
         'prefix': '🧗 ',
         'context': '{tokens} tokens',
+        'estimate': 'ESTIMATE (no transcript) ',
         'compacts': ' · compacts at {compact}{source}, {pct} used',
         'compacts_source': ' ({source})',
         'compact_off': ' · window {compact}, {pct} used (auto-compact off)',
@@ -362,7 +372,10 @@ def _cast(v, e):
 
 
 ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired'],
-         'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project']}
+         'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
+         'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
+         'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable']}
+MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
 STATS_PARTS = ['context', 'cache', 'turn', 'session', 'subagents', 'next']
 CONFIG_ERRORS = []      # filled by load_settings_sources; shown at session start and by /cache-cliff:settings
 
@@ -861,6 +874,48 @@ def check_handoff_stop(ev, s, st):
 WORKER = 'cache-cliff:clean-worker'
 
 
+def model_family(m):
+    """'haiku' / 'sonnet' / 'opus' / 'fable' for an alias or a full model id, else None."""
+    m = str(m or '').lower()
+    return next((f for f in MODEL_RANK if f in m), None)
+
+
+def worker_model_range(s):
+    """(cheapest, most expensive) allowed model for clean-worker; a reversed setting is read in order."""
+    a = model_family(s.get('worker_model_min')) or MODEL_RANK[0]
+    b = model_family(s.get('worker_model_max')) or MODEL_RANK[-1]
+    return tuple(sorted((a, b), key=MODEL_RANK.index))
+
+
+def worker_model(ev, s):
+    """PreToolUse on Agent: (updated tool_input or None, asked, used) for a clean-worker call. Keeps the model the
+    caller chose within worker_model_min..worker_model_max; uses worker_model_default when it named none."""
+    ti = ev.get('tool_input') or {}
+    if not isinstance(ti, dict) or ti.get('subagent_type') != WORKER: return None, None, None
+    asked = ti.get('model') or ''
+    fam = model_family(asked) or model_family(s.get('worker_model_default'))
+    if fam is None: return None, asked, asked          # nothing asked, no default: the caller's model
+    lo, hi = worker_model_range(s)
+    used = MODEL_RANK[min(max(MODEL_RANK.index(fam), MODEL_RANK.index(lo)), MODEL_RANK.index(hi))]
+    if model_family(asked) == used: return None, asked, asked
+    return dict(ti, model=used), asked, used
+
+
+def worker_model_verdict(upd, asked, used, s, st):
+    """PreToolUse output for a clean-worker call outside the model range, or None. Not updatedInput: on 14.12 a
+    rewritten Agent input was refused live by auto mode (auto_mode_unchecked). It denies with the model to use; after
+    validate_retries denials for the same asked model the call goes through as asked."""
+    if not upd:                                 # in range: forget earlier denials
+        st['retries'] = {k: v for k, v in (st.get('retries') or {}).items() if not k.startswith('model-')}
+        return None
+    if not retry(st, 'model-' + (asked or 'none'), s): return None
+    lo, hi = worker_model_range(s)
+    reason = checked(s, 'worker model', text(s, 'worker_model_text', used=used, asked=asked or 'none', min=lo, max=hi,
+                                             default=s.get('worker_model_default') or "the caller's model"), 'worker_model_text')
+    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                   'permissionDecisionReason': reason}}
+
+
 def check_handback(ev, s, st):
     """PreToolUse on SubagentHandback inside the clean-worker: the report is tool_input.message (hooks reference,
     SubagentStop: "The report is that call's `message` input"). Denied with the list of problems until it matches."""
@@ -902,6 +957,7 @@ LOG_FORMATS = {   # log_file lines: fixed, machine-readable, space-separated key
     'estimate_off': '{where} no transcript; estimate off',
     'no_ratio': '{where} no transcript; estimate needs chars_per_token',
     'nothing_counted': '{where} no transcript, nothing counted yet',
+    'worker_model': 'worker model asked={asked} used={used} range={lo}-{hi}',
     'run': '{where} {kind} C={c} S={S} miss={miss:.3f} ttl={ttl} pause={pause:.0f}m model={model} '
            'stay=${stay:.4f} fresh=${fresh:.4f} unsized={unsized} hint={hint}',
 }
@@ -924,7 +980,7 @@ HOOK_FIELDS = {   # what each hook may return, per https://code.claude.com/docs/
     'UserPromptSubmit': {'additionalContext'},
     'PostToolUse': {'additionalContext', 'updatedToolOutput'},
     'SubagentStart': {'additionalContext'},
-    'PreToolUse': {'permissionDecision', 'permissionDecisionReason'},
+    'PreToolUse': {'permissionDecision', 'permissionDecisionReason', 'updatedInput'},
     'Stop': set(),
     'SubagentStop': set(),
 }
@@ -951,6 +1007,8 @@ def hook_output_problems(event, out):
         if 'permissionDecision' in h and (h['permissionDecision'] not in ('allow', 'deny', 'ask')
                                           or not str(h.get('permissionDecisionReason') or '').strip()):
             return 'permissionDecision must be allow, deny or ask, with a permissionDecisionReason'
+        if 'updatedInput' in h and not (isinstance(h['updatedInput'], dict) and h['updatedInput']):
+            return 'updatedInput must be a non-empty object'
         u = h.get('updatedToolOutput')
         if u is not None and not (isinstance(u, dict) and isinstance(u.get('stdout'), str) and isinstance(u.get('stderr'), str)):
             return 'updatedToolOutput must keep the Bash shape (stdout and stderr text)'
@@ -1019,16 +1077,16 @@ def fmt_stats(s, d):
     """Stats line after each reply (settings stats_parts, stats_separator, stats_texts) from the measured data d."""
     c, cw, src, win = d['c'], d['cw'], d['src'], d['win']
     pct = lambda n: f'{c / n:.0%}'
-    head = piece(s, 'context', tokens=f'{c:,}')
+    head = (piece(s, 'estimate') if d.get('est') else '') + piece(s, 'context', tokens=f'{c:,}')
     if src == 'auto-compact off': head += piece(s, 'compact_off', compact=f'{cw:,}', pct=pct(cw))
     elif cw: head += piece(s, 'compacts', compact=f'{cw:,}', pct=pct(cw),
                            source=piece(s, 'compacts_source', source=src) if src != 'window' else '')
     if win and win != cw: head += piece(s, 'window', window=f'{win:,}')
     parts = {'context': head,
              'cache': piece(s, 'cache_warm', until=d['until']) if d['warm'] else piece(s, 'cache_expired'),
-             'turn': piece(s, 'turn', usd=fmt_money(d['turn'], s)),
+             'turn': piece(s, 'turn', usd=fmt_money(d['turn'], s)) if d['turn'] is not None else '',
              'session': piece(s, 'session', usd=fmt_money(d['total'], s))
-             + (piece(s, 'unpriced', n=d['unpriced']) if d['unpriced'] else '')}
+             + (piece(s, 'unpriced', n=d['unpriced']) if d['unpriced'] else '') if d['total'] is not None else ''}
     if d['runs']:
         what = ', '.join(f'{n} {k}' for k, n in d['kinds'])
         parts['subagents'] = piece(s, 'subagents', n=d['runs'], kinds=what, usd=fmt_money(d['runs_usd'], s))
@@ -1061,6 +1119,15 @@ def remember_model(ev, st):
     if isinstance(m, str) and m.strip(): st['model'] = m.strip().split('[')[0]
 
 
+def estimate(s, st):
+    """(C, S, miss, ttl, model) without a transcript, from the characters and images counted in this session and
+    your estimate settings; model 'unknown' is priced as default_model by rates()."""
+    S = s['fresh_start_tokens'] or s['estimate_start_tokens']
+    k = s.get('estimate_calibration') or 1.0
+    c = int(k * (S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0)))
+    return c, S, s['miss_rate'] or s['estimate_miss_rate'], s['cache_ttl_minutes'] or 5, st.get('model') or 'unknown'
+
+
 def decide(ev, s, now=None, state=None, env=os.environ):
     """Returns (message or None, log line). `state` is this session's dict and is updated in place."""
     now = now or time.time()
@@ -1077,13 +1144,8 @@ def decide(ev, s, now=None, state=None, env=os.environ):
         if not s.get('estimate_without_transcript'): return None, fmt_log('estimate_off', where=where)
         if not s.get('chars_per_token'): return None, fmt_log('no_ratio', where=where)
         if not st.get('chars') and not st.get('image_tokens'): return None, fmt_log('nothing_counted', where=where)
-        S = s['fresh_start_tokens'] or s['estimate_start_tokens']
-        k = s.get('estimate_calibration') or 1.0
-        c = int(k * (S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0)))
-        miss = s['miss_rate'] or s['estimate_miss_rate']
-        ttl = s['cache_ttl_minutes'] or 5
         remember_model(ev, st)
-        model = st.get('model') or 'unknown'   # priced as default_model by rates(); logged as unknown, not as a guess
+        c, S, miss, ttl, model = estimate(s, st)
         last, est = st.get('prev_last'), True
     pause = (now - (last or now)) / 60
     H = s['handoff_tokens']
@@ -1108,7 +1170,12 @@ WORKER_NOTE = DEFAULTS['worker_note']
 
 def diet_rule(s):
     rule = text(s, 'diet_rule', long=s['long_output_chars'], search=s['search_tool'])
-    if s.get('work_dir'): rule += text(s, 'worker_note', work=s['work_dir'])
+    if s.get('work_dir'):
+        note = text(s, 'worker_note', work=s['work_dir'])
+        rule += note
+        if note and text(s, 'worker_model_rule', min='', max='', default=''):
+            lo, hi = worker_model_range(s)
+            rule += text(s, 'worker_model_rule', min=lo, max=hi, default=s.get('worker_model_default') or 'the caller\'s model')
     return checked(s, 'output-diet rule', rule, 'diet_rule')
 
 
@@ -1202,9 +1269,9 @@ def stats_line(ev, s, st, now=None, env=os.environ):
     the session's cost at list prices (subagents included), and the two sums for the next steps."""
     now = now or time.time()
     path = ev.get('transcript_path') or ''
-    if not s.get('stats_line') or not path or not os.path.exists(path): return None
-    calls, last = read_usage(path)
-    if not calls: return None
+    if not s.get('stats_line'): return None
+    calls, last = read_usage(path) if path and os.path.exists(path) else ([], None)
+    if not calls: return estimated_stats_line(ev, s, st, now, env)
     c, S, miss, ttl, model = measure(calls, s)
     every = all_calls(path)
     costs_ = [call_cost(m, u, s) for _, m, u in every]
@@ -1225,6 +1292,22 @@ def stats_line(ev, s, st, now=None, env=os.environ):
         d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                                       rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
     return fmt_stats(s, d)
+
+def estimated_stats_line(ev, s, st, now, env=os.environ):
+    """Stats line without a transcript (Claude Projects threads): context and next-steps sums from the same
+    estimate as the hint (estimate_without_transcript), marked as an estimate; no turn or session cost."""
+    if not s.get('estimate_without_transcript') or not s.get('chars_per_token'): return None
+    if not st.get('chars') and not st.get('image_tokens'): return None
+    c, S, miss, ttl, model = estimate(s, st)
+    cw, src = compact_window(model, s, env)
+    last = st.get('last') or now
+    d = dict(c=c, cw=cw, src=src, win=window(model, s), turn=None, total=None, unpriced=0, runs=0, kinds=[], runs_usd=0,
+             until=time.strftime(s.get('time_format') or '%H:%M', time.localtime(last + ttl * 60)),
+             warm=(now - last) / 60 <= ttl, est=True)
+    d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
+                                  rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+    return fmt_stats(s, d)
+
 
 def statusline(ev, s):
     """One line for Claude Code's status line: context vs window, cache state, and the two sums."""
@@ -1281,6 +1364,20 @@ def main():
             ctx_ = worker_start(ev, s, st, now)
             save_state(sid, st)
             emit('SubagentStart', {'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}}, s)
+            return
+        if mode == 'agent':                     # PreToolUse, matcher Agent|Task: clean-worker model range
+            s = load_settings()
+            upd, asked, used = worker_model(ev, s)
+            if asked is None: return
+            if s.get('log_file'):
+                lo, hi = worker_model_range(s)
+                try:
+                    with open(os.path.expanduser(s['log_file']), 'a', encoding='utf-8') as f:
+                        f.write(fmt_log_line(fmt_log('worker_model', asked=asked or '-', used=used or '-', lo=lo, hi=hi)) + '\n')
+                except OSError: pass
+            out = worker_model_verdict(upd, asked, used, s, st)
+            save_state(sid, st)
+            if out: emit('PreToolUse', out, s)
             return
         if mode == 'handback':                  # PreToolUse, matcher SubagentHandback
             s = load_settings()

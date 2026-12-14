@@ -159,3 +159,17 @@ class EchoTools(unittest.TestCase):
                                    'tool_input': {'file_path': os.path.join(home, 'a.txt'), 'content': 'short'},
                                    'tool_response': {'type': 'create', 'content': big}}, home)
         self.assertEqual(p.stdout.strip(), '')
+
+
+class ProjectsStatsLine(unittest.TestCase):
+    """Regression: Claude Projects threads have no transcript; the Stop hook printed nothing there."""
+    def test_stop_without_transcript_prints_an_estimate(self):
+        with tempfile.TemporaryDirectory() as home:
+            for path in ('', os.path.join(home, 'missing.jsonl')):
+                p, _ = run('Stop', {'session_id': 'proj' + str(len(path)), 'hook_event_name': 'Stop', 'transcript_path': path,
+                                    'last_assistant_message': 'x' * 5000, 'stop_hook_active': False}, home,
+                           {'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'})
+                self.assertEqual(p.returncode, 0, p.stderr)
+                msg = json.loads(p.stdout)['systemMessage']
+                self.assertTrue(msg.startswith('🧗 ESTIMATE (no transcript) '), msg)
+                self.assertIn(' tokens', msg)

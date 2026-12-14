@@ -82,6 +82,7 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 - It was computed offline on a real transcript. Seen in a live interactive session: **not verified**. `claude -p` does not print it.
 - Shown in cloud sessions: **not verified**.
 - **2026-12-14, claude.ai Projects thread (Claude desktop app, macOS):** the Stop-hook stats line (`systemMessage`) is **not visible** to the user under the assistant reply. Source: Igor's screenshot and answer in the project thread, 12:39 Israel time. Cause **not verified**: the Projects UI may not render `systemMessage`, or the Stop hook may not fire in the cloud session.
+- **Cause found in the code (2026-12-14):** `stats_line()` returned `None` whenever there was no transcript, and Projects threads have no transcript (their hint says it is an estimate without a transcript, as reported by the project thread). So the line could not appear there, whatever the UI does. Fixed: without a transcript the line is built from the same estimate as the hint (`estimate_without_transcript`) and starts with `ESTIMATE (no transcript)`; it has no turn or session cost. Whether the Projects UI renders a Stop `systemMessage` is still **not verified**.
 
 ## Compaction point
 
@@ -165,3 +166,11 @@ Use these ratios to set the character thresholds per language. For example, `lon
 - `fresh_estimate_usd` is a replay estimate of the same steps in a fresh session after a handoff; no such session existed. Its step 185 value is overstated and is not plotted.
 - The terminal text is the hint the current code prints for this session (replay, not shown live), quoted verbatim and shortened with "…".
 - The background picture was generated with Google Gemini; all text and the chart are drawn from the data above.
+
+## clean-worker model range (2026-12-14)
+
+- **Runs:** two `claude -p` calls on Haiku 5.5 (`--plugin-dir` this checkout, the installed plugin disabled per run, `--strict-mcp-config`), each asking for one clean-worker call with an out-of-range model.
+  1. Asked `fable` with the default range: the hook logged `worker model asked=fable used=opus range=haiku-opus` and returned `updatedInput` with `model: opus`. Claude Code refused the rewritten call: "Auto mode could not check some actions Claude tried, so they did not run: Task. … [auto_mode_unchecked]". The subagent did not start. Cost $0.0055.
+  2. Asked `sonnet` with `CACHE_CLIFF_WORKER_MODEL_MAX=haiku` and `--permission-mode acceptEdits`: logged `asked=sonnet used=haiku range=haiku-haiku`; the same `auto_mode_unchecked` refusal. Cost $0.0033.
+- **Total:** $0.0088 (`total_cost_usd`). Only `claude-haiku-5-5` appears in the usage of either run: no subagent call was made.
+- **Result:** the hook fires on the Agent call and picks the right model, but rewriting the Agent input with `updatedInput` blocks the call in auto mode. The hook now denies the call with the model to use (`worker_model_text`) instead. That the model then calls again with the named model, and the subagent's own usage shows it: **not verified live** (no further paid run).
