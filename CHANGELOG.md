@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- Stats line shows `compacted HH:MM` for your first `compacted_label_turns` (default 3) messages after a compaction.
+- Stats line shows `compacted` for your first `compacted_label_turns` (default 3) messages after a compaction.
 - `PostCompact` hook: after a compaction the estimate (Claude Projects) counts the real summary text instead of starting from the generic `estimate_start_tokens` alone.
 
 ### Fixed

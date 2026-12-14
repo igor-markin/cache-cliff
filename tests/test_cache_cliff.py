@@ -851,7 +851,7 @@ class Compaction(unittest.TestCase):
         st = {'chars': 22000, 'last': now, 'model': 'claude-opus-5-5', 'compacted_at': 1797247500.0}
         for n, shown in ((0, False), (1, True), (3, True), (4, False)):
             line = cc.stats_line({'transcript_path': ''}, s, dict(st, since_compact=n), now=now, env={})
-            self.assertEqual(' · compacted 13:25 · ' in line, shown, (n, line))
+            self.assertEqual(' · compacted · ' in line, shown, (n, line))
         self.assertNotIn('compacted', cc.stats_line({'transcript_path': ''}, dict(s, compacted_label_turns=0),
                                                     dict(st, since_compact=1), now=now, env={}))
 

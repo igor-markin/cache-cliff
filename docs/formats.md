@@ -113,7 +113,7 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 | `compacts_source` | ` ({source})`, left out when the source is the window |
 | `compact_off` | ` · window {compact}, {pct} used (auto-compact off)` |
 | `window` | ` · window {window}`, only when the window differs from the compaction point |
-| `compacted`, `short_compacted` | `compacted at {time}`, `compacted {time}`: after a compaction, for your next `compacted_label_turns` (3) messages. The time comes from the `SessionStart` (`source: compact`) or `PostCompact` hook |
+| `compacted`, `short_compacted` | `compacted`, `compacted` (add `{time}` for when): after a compaction, for your next `compacted_label_turns` (3) messages. The time comes from the `SessionStart` (`source: compact`) or `PostCompact` hook |
 | `cache_warm`, `cache_expired` | `cache warm until {until}`, `cache expired` |
 | `turn`, `session`, `unpriced` | `this turn {usd}`, `session {usd}`, ` (+{n} without a list price)` |
 | `subagents` | `subagents {n} ({kinds}) {usd}`, where kinds are `2 cache-cliff:clean-worker, 1 Explore` (most first) |

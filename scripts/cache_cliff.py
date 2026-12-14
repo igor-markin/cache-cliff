@@ -194,14 +194,14 @@ DEFAULTS = {
         'subagents': 'subagents {n} ({kinds}) {usd}',
         'next': 'next {steps}: {stay} here / {fresh} fresh',
         'price_pending': 'cost after the first reply',
-        'compacted': 'compacted at {time}',
+        'compacted': 'compacted',          # {time} = when, if you want it
         'short_context': '{est}{tokens}K/{compact}K ({pct})',
         'short_estimate': 'Est. ',
         'short_cache_warm': 'cache till {until}',
         'short_cache_expired': 'cache expired',
         'short_next': '{steps} steps {stay} · new {fresh}',
         'short_pending': 'cost after 1st reply',
-        'short_compacted': 'compacted {time}',
+        'short_compacted': 'compacted',
         'status_context': '{tokens}',
         'status_compacts': ' / {compact} until compaction ({pct})',
         'status_cache': 'cache {cache}',
@@ -1431,7 +1431,8 @@ def all_calls(path, sidechains=False):
 
 
 def compacted_label(s, st):
-    """Time of the last compaction while your first compacted_label_turns messages after it get a stats line."""
+    """Time of the last compaction while your first compacted_label_turns messages after it get a stats line
+    (the default label shows no time: the chat already shows when each message was sent)."""
     at, n = st.get('compacted_at'), st.get('since_compact') or 0
     return clock(s, at) if at and 0 < n <= int(s.get('compacted_label_turns') or 0) else ''
 
