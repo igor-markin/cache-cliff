@@ -146,7 +146,7 @@
     },
     "stats_in_reply_text": {
       "type": "string",
-      "default": "cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones (setting stats_in_reply): {line}"
+      "default": "cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones; after it leave an empty line and then a line with --- (a horizontal rule) (setting stats_in_reply): {line}"
     },
     "advice_cli": {
       "type": "string",
