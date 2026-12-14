@@ -1,17 +1,13 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="cache-cliff: know when your Claude Code session costs more than starting fresh" width="100%">
-</p>
+![cache-cliff: know when your Claude Code session costs more than starting fresh](assets/banner.svg)
 
-<p align="center">
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
-  <a href="https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml"><img alt="tests" src="https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg"></a>
-  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-3776AB.svg">
-  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-success.svg">
-  <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg">
-</p>
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![tests](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml/badge.svg)](https://github.com/igor-markin/cache-cliff/actions/workflows/test.yml)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-success.svg)
+![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)
 
-<p align="center"><b>Your long Claude Code session is quietly re-reading 300k tokens on every step.<br>
-cache-cliff tells you the moment a fresh session becomes cheaper — in dollars, from your own transcript.</b></p>
+**Your long Claude Code session is quietly re-reading 300k tokens on every step.
+cache-cliff tells you the moment a fresh session becomes cheaper — in dollars, from your own transcript.**
 
 ---
 
