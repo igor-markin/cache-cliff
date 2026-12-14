@@ -79,6 +79,7 @@ DEFAULTS = {
     'output_dir': '',
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project           # where trimmed output is saved; '' = ~/.claude/cache-cliff/out
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
+    'stats_style': 'auto',      # 'full', or 'short' (Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02); auto = short in Projects
     'stats_in_reply': 'auto',   # 'on': also hand Claude the stats line at each prompt to end its reply with (for surfaces
                                 # that do not show hook messages); 'off': never; auto = on in Projects
     'stats_in_reply_text': ('cache-cliff: end your reply to the person with this line, verbatim, on a line of its own '
@@ -187,6 +188,13 @@ DEFAULTS = {
         'unpriced': ' (+{n} without a list price)',
         'subagents': 'subagents {n} ({kinds}) {usd}',
         'next': 'next {steps}: {stay} here / {fresh} fresh',
+        'price_pending': 'cost after the first reply',
+        'short_context': '{est}{tokens}K/{compact}K ({pct})',
+        'short_estimate': 'Est. ',
+        'short_cache_warm': 'cache till {until}',
+        'short_cache_expired': 'cache expired',
+        'short_next': '{steps} steps {stay} · new {fresh}',
+        'short_pending': 'cost after 1st reply',
         'status_context': '{tokens}',
         'status_compacts': ' / {compact} until compaction ({pct})',
         'status_cache': 'cache {cache}',
@@ -388,7 +396,7 @@ def _cast(v, e):
 
 ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired'],
          'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
-         'stats_in_reply': ['auto', 'on', 'off'],
+         'stats_in_reply': ['auto', 'on', 'off'], 'stats_style': ['auto', 'full', 'short'],
          'worker_model_default': ['', 'haiku', 'sonnet', 'opus', 'fable'],
          'worker_model_min': ['haiku', 'sonnet', 'opus', 'fable'], 'worker_model_max': ['haiku', 'sonnet', 'opus', 'fable']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
@@ -644,7 +652,8 @@ def clock(s, ts):
             import datetime
             return datetime.datetime.fromtimestamp(ts, ZoneInfo(tz)).strftime(fmt)
         except Exception: pass
-    return time.strftime(fmt, time.localtime(ts))
+    lt = time.localtime(ts)
+    return time.strftime(fmt, lt) + (' UTC' if not tz and lt.tm_gmtoff == 0 else '')
 
 
 def stats_in_reply(s):
@@ -1200,21 +1209,29 @@ def fmt_stats(s, d):
     """Stats line after each reply (settings stats_parts, stats_separator, stats_texts) from the measured data d."""
     c, cw, src, win = d['c'], d['cw'], d['src'], d['win']
     pct = lambda n: f'{c / n:.0%}'
-    head = (piece(s, 'estimate') if d.get('est') else '') + piece(s, 'context', tokens=f'{c:,}')
-    if src == 'auto-compact off': head += piece(s, 'compact_off', compact=f'{cw:,}', pct=pct(cw))
-    elif cw: head += piece(s, 'compacts', compact=f'{cw:,}', pct=pct(cw),
-                           source=piece(s, 'compacts_source', source=src) if src != 'window' else '')
-    if win and win != cw: head += piece(s, 'window', window=f'{win:,}')
+    style = s.get('stats_style', 'auto')
+    if style == 'auto': style = 'short' if surface(s) == 'project' else 'full'
+    if style == 'short' and cw:
+        head = piece(s, 'short_context', est=piece(s, 'short_estimate') if d.get('est') else '',
+                     tokens=f'{c / 1000:,.0f}', pct=pct(cw), compact=f'{cw / 1000:,.0f}')
+    else:
+        head = (piece(s, 'estimate') if d.get('est') else '') + piece(s, 'context', tokens=f'{c:,}')
+        if src == 'auto-compact off': head += piece(s, 'compact_off', compact=f'{cw:,}', pct=pct(cw))
+        elif cw: head += piece(s, 'compacts', compact=f'{cw:,}', pct=pct(cw),
+                               source=piece(s, 'compacts_source', source=src) if src != 'window' else '')
+        if win and win != cw: head += piece(s, 'window', window=f'{win:,}')
+    sh = 'short_' if style == 'short' else ''
     parts = {'context': head,
-             'cache': piece(s, 'cache_warm', until=d['until']) if d['warm'] else piece(s, 'cache_expired'),
+             'cache': piece(s, sh + 'cache_warm', until=d['until']) if d['warm'] else piece(s, sh + 'cache_expired'),
              'turn': piece(s, 'turn', usd=fmt_money(d['turn'], s)) if d['turn'] is not None else '',
              'session': piece(s, 'session', usd=fmt_money(d['total'], s))
              + (piece(s, 'unpriced', n=d['unpriced']) if d['unpriced'] else '') if d['total'] is not None else ''}
     if d['runs']:
         what = ', '.join(f'{n} {k}' for k, n in d['kinds'])
         parts['subagents'] = piece(s, 'subagents', n=d['runs'], kinds=what, usd=fmt_money(d['runs_usd'], s))
-    if d.get('stay') is not None:
-        parts['next'] = piece(s, 'next', steps=s['steps_ahead'], stay=fmt_money(d['stay'], s), fresh=fmt_money(d['fresh'], s))
+    if d.get('pending'): parts['next'] = piece(s, 'short_pending' if sh else 'price_pending')
+    elif d.get('stay') is not None:
+        parts['next'] = piece(s, sh + 'next', steps=s['steps_ahead'], stay=fmt_money(d['stay'], s), fresh=fmt_money(d['fresh'], s))
     order = s.get('stats_parts') or DEFAULTS['stats_parts']
     sep = s.get('stats_separator') if s.get('stats_separator') is not None else DEFAULTS['stats_separator']
     out = [parts[k] for k in order if parts.get(k)]
@@ -1426,7 +1443,8 @@ def estimated_stats_line(ev, s, st, now, env=os.environ):
     last = st.get('last') or now
     d = dict(c=c, cw=cw, src=src, win=window(model, s), turn=None, total=None, unpriced=0, runs=0, kinds=[], runs_usd=0,
              until=clock(s, last + ttl * 60),
-             warm=(now - last) / 60 <= ttl, est=True)
+             warm=(now - last) / 60 <= ttl, est=True, pending=model == 'unknown')
+    if d['pending']: return fmt_stats(s, d)     # no model named yet (first prompt): no prices rather than wrong ones
     d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, 0, rates(model, s, c),
                                   rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
     return fmt_stats(s, d)

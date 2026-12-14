@@ -210,6 +210,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `compact_window` | `0` | where Claude Code compacts; `0` = read from your Claude Code settings and env, default `auto` = 400,000 on 1M models |
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
 | `stats_line` | `true` | after each reply: context vs window, cache expiry time, this turn's and the session's cost, next-steps sums |
+| `stats_style` | `auto` | `full`, or `short` for chat (`Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02`); `auto`: short in Claude Projects |
 | `stats_in_reply` | `auto` | `on`: at each prompt Claude also gets the stats line (as of the prompt) and ends its reply with it, for surfaces that do not show hook messages; `off`: never; `auto`: on in Claude Projects threads, where the Stop hook line is not shown (measured 2026-12-14) |
 | `stats_in_reply_text` | see [formats](docs/formats.md#stats-line) | the instruction that carries the line; `{line}` is filled in |
 | `output_prices` | `{}` | add or override output prices, `{"model-id": usd}` or tiers |
@@ -259,7 +260,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `stats_separator` | ` · ` | between parts of the stats and status lines |
 | `stats_texts` | see [formats](docs/formats.md#stats-line) | every piece of the stats and status lines; set only the keys you change |
 | `time_format` | `%H:%M` | cache expiry time in the stats line (`strftime`) |
-| `time_zone` | `""` | IANA time zone for that time, e.g. `Asia/Jerusalem`; empty = the system's local time (cloud containers run in UTC) |
+| `time_zone` | `""` | IANA time zone for that time, e.g. `Asia/Jerusalem`; empty = the system's local time, marked ` UTC` when that is UTC (cloud containers). In a Claude Code cloud environment set the environment variable `CACHE_CLIFF_TIME_ZONE` |
 | `money_small_below` | `0.01` | sums below this show 4 decimals |
 
 Texts. Each is a template; `{name}` fields are filled in, and a text with an unknown field falls back to the default. Defaults and fields: [docs/formats.md](docs/formats.md).
