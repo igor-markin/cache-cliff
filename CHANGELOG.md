@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `worker_effort` (default `medium`): clean-worker's effort as a setting; a call with another effort is sent back with the value to use, like the model.
+- Plugin options (`/plugin` → Configure options) for `worker_effort`, `worker_model_default`, `worker_model_min`, `worker_model_max` (Fable only with `fable`), `worker_bash`, `output_dir`, `trim_keep_chars` and `diet_remind_chars`.
+
+### Added
 - `hint_payoff_now_text`: when a fresh session is cheaper from the next step, the hint says so instead of "pays off after 1 step; if fewer steps are left, staying here is cheaper".
 
 ### Documentation
