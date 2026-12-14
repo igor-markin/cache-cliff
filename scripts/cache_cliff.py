@@ -26,7 +26,7 @@ command output go to a file, the chat gets a summary and the path; after a tool 
 Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart);
 reset is an alias of start kept for old hook files.
 """
-import datetime, glob, hashlib, json, os, sys, time
+import datetime, glob, hashlib, json, os, re, sys, time
 
 # Anthropic list prices, USD per million tokens: (input, 5m cache write, 1h cache write, cache hit).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-14).
@@ -85,12 +85,35 @@ DEFAULTS = {
                        'and continue in a new thread with it. Short task left? Just finish here.'),
     'handoff_prompt': ('Write a handoff so a fresh session can continue this task without this conversation. Keep it under '
                        '{handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, '
-                       'commands and links; Decisions and constraints; Open questions. Facts only, no history. Save it to '
-                       '{handoff_file} (a new file: do not overwrite anything){latest}. Reply with only the file path '
-                       'and one line on what is left.'),
+                       'commands and links; Decisions and constraints; Open questions. Facts only, no history. cache-cliff created '
+                       '{handoff_file} with the required frontmatter and headers: fill it in with the Edit tool, keep '
+                       'every header exactly and in order, replace every "<fill in" placeholder, write "none" where '
+                       'there is nothing. cache-cliff checks the file after each edit and tells you what to fix{latest}. '
+                       'Reply with only the file path and the Next step line.'),
+    'handoff_template': '',     # '' = templates/handoff.md of the plugin: frontmatter keys and # headers, in order
     'handoff_file': 'handoff-{date}-{time}-{session8}.md',  # in work_dir; never overwritten: -2, -3 are added
     'handoff_latest': 'handoff-latest.md',   # also save a copy under this name in work_dir; '' = no copy
     'log_file': '',             # optional path: one line per run (C, pause, sums, decision)
+    # --- Strict files written by Claude: the plugin creates them from a template and checks them ---
+    'handoff_required': ['Goal', 'Next step'],   # sections that may not be "none"
+    'handoff_numbered': ['Left'],                # sections that must be a numbered list (or none)
+    'handoff_code': ['Commands'],                # sections that must hold ``` code blocks (or none)
+    'handoff_one_line': ['Next step'],           # sections of exactly one line
+    'worker_template': '',      # '' = templates/worker-result.md of the plugin
+    'worker_file': 'result-{date}-{time}-{agent8}.md',   # in work_dir; never overwritten: -2, -3 are added
+    'worker_required': ['Task', 'Result'],
+    'worker_reply_max_lines': 5,     # clean-worker reply: "File: <path>", then at most this many summary lines
+    'worker_reply_max_chars': 600,   # ... and at most this many summary characters
+    'validate_retries': 3,      # how many times Claude is sent back to fix a file or reply; then you are told
+    'worker_start_text': ('cache-cliff: write your full result into {path}. It already has the required frontmatter '
+                          'and headers: keep them exactly and in order, and replace every "<fill in" placeholder (write '
+                          '"none" where there is nothing). Then reply with exactly "File: {path}" on the first line and at '
+                          'most {lines} summary lines ({chars} characters).'),
+    'invalid_file_text': 'cache-cliff: {path} does not match the {kind} format ({template}). Fix: {problems}',
+    'invalid_reply_text': 'cache-cliff: your reply does not match the clean-worker format. Fix: {problems}',
+    'gave_up_text': 'cache-cliff: {what} is still not in the required format after {n} attempts: {problems}',
+    'format_error_text': 'cache-cliff: the {what} was not shown because it is malformed: {problem}. Check the setting {setting}.',
+    'config_error_text': 'cache-cliff: settings ignored: {errors}',
     'state_dir': '',            # per-session state and trimmed output; '' = ~/.claude/cache-cliff
     # --- Every text you see. {name} fields are filled in; see docs/how-it-works.md#texts ---
     'hint_text': ('🧗 cache-cliff: {cold}Each step re-reads {tokens} tokens ({how}{share}).{warm} Your next {steps} '
@@ -566,12 +589,192 @@ def handoff_path(s, sid='', now=None, env=os.environ):
 
 
 def handoff_prompt(s, sid='', now=None, env=os.environ):
+    """Creates the new handoff file from the template (frontmatter filled with measured values) and returns
+    the instruction for Claude."""
+    now = now or time.time()
     path = handoff_path(s, sid, now, env)
+    model, c = '', 0
+    for t in glob.glob(os.path.join(env.get('HOME') or os.path.expanduser('~'), '.claude', 'projects', '*', f'{sid}.jsonl')) if sid else []:
+        calls, _ = read_usage(t)
+        if calls: c, _, _, _, model = measure(calls, s)
+    fields = dict(created=iso_time(now), session=sid or 'unknown', project_dir=env.get('CLAUDE_PROJECT_DIR') or os.getcwd(),
+                  model=model or 'unknown', context_tokens=c)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'x', encoding='utf-8') as f: f.write(template(s, 'handoff').format(**fields))
     latest = s.get('handoff_latest')
     latest = DEFAULTS['handoff_latest'] if latest is None else latest
-    also = f', then save the same text to {os.path.join(os.path.dirname(path), latest)} (this copy may be replaced)' if latest else ''
+    also = f'; once it is valid, cache-cliff copies it to {os.path.join(os.path.dirname(path), latest)}' if latest else ''
     return text(s, 'handoff_prompt', handoff_tokens=s['handoff_tokens'], work_dir=s.get('work_dir') or DEFAULTS['work_dir'],
                 handoff_file=path, latest=also)
+
+
+# ---------------------------------------------------------------- strict files: templates and validators
+
+KINDS = {'handoff': 'cache_cliff_handoff', 'worker': 'cache_cliff_result'}
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def iso_time(now=None):
+    import datetime
+    return datetime.datetime.fromtimestamp(now or time.time()).astimezone().isoformat(timespec='seconds')
+
+
+def template_path(s, kind):
+    own = s.get(f'{kind}_template')
+    name = {'handoff': 'handoff.md', 'worker': 'worker-result.md'}[kind]
+    return os.path.expanduser(own) if own else os.path.join(PLUGIN_ROOT, 'templates', name)
+
+
+def template(s, kind):
+    with open(template_path(s, kind), encoding='utf-8') as f: return f.read()
+
+
+def split_doc(t):
+    """(frontmatter [(key, value)], [(header, body)]) of a markdown file, or (None, None) without frontmatter."""
+    lines = t.split('\n')
+    if not lines or lines[0].strip() != '---': return None, None
+    try: end = lines.index('---', 1)
+    except ValueError: return None, None
+    fm = []
+    for ln in lines[1:end]:
+        k, _, v = ln.partition(':')
+        fm.append((k.strip(), v.strip()))
+    secs, cur, inside = [], None, False
+    for ln in lines[end + 1:]:
+        if ln.startswith('```'): inside = not inside
+        if ln.startswith('# ') and not inside:
+            cur = [ln[2:].strip(), []]; secs.append(cur)
+        elif cur is not None: cur[1].append(ln)
+        elif ln.strip(): secs.append(['(text before the first header)', [ln]])
+    return fm, [(h, '\n'.join(b).strip()) for h, b in secs]
+
+
+def doc_kind(t):
+    head = t[:400]
+    return next((k for k, key in KINDS.items() if f'\n{key}:' in head), None)
+
+
+def validate_doc(t, s, kind):
+    """Problems of a handoff or clean-worker file against its template and rules; [] = valid."""
+    want_fm, want_secs = split_doc(template(s, kind))
+    fm, secs = split_doc(t)
+    if fm is None: return ['the file must start with the frontmatter block between two "---" lines']
+    p = []
+    keys, want_keys = [k for k, _ in fm], [k for k, _ in want_fm]
+    if keys != want_keys: p.append(f'frontmatter keys must be exactly {", ".join(want_keys)} in this order (found {", ".join(keys) or "none"})')
+    for k, v in fm:
+        if k in want_keys and not v: p.append(f'frontmatter "{k}" is empty')
+    heads, want = [h for h, _ in secs], [h for h, _ in want_secs]
+    if heads != want: p.append(f'headers must be exactly "# {", # ".join(want)}" in this order (found "# {", # ".join(heads) or "none"}")')
+    body = dict(secs)
+    for h in want:
+        b = body.get(h)
+        if b is None: continue
+        if '<fill in' in b: p.append(f'"# {h}" still has the "<fill in" placeholder')
+        elif not b: p.append(f'"# {h}" is empty; write "none" if there is nothing')
+        elif h in (s.get(f'{kind}_required') or []) and b.lower() == 'none': p.append(f'"# {h}" is required and may not be "none"')
+        elif b.lower() != 'none':
+            rows = [x for x in b.split('\n') if x.strip()]
+            if h in (s.get(f'{kind}_numbered') or []) and not all(re.match(r'\s*(\d+\.|-|\*)\s', x) for x in rows) \
+                    or h in (s.get(f'{kind}_numbered') or []) and not re.match(r'\d+\.\s', rows[0]):
+                p.append(f'"# {h}" must be a numbered list: "1. ...", "2. ..."')
+            if h in (s.get(f'{kind}_code') or []) and '```' not in b: p.append(f'"# {h}" must put each command in a ``` code block')
+            if h in (s.get(f'{kind}_one_line') or []) and len(rows) != 1: p.append(f'"# {h}" must be exactly one line ({len(rows)} now)')
+    if kind == 'handoff':
+        tokens = len(t) / (s.get('chars_per_token') or 2.2)
+        if tokens > s['handoff_tokens']:
+            p.append(f'it is about {tokens:,.0f} tokens ({len(t):,} characters / {s.get("chars_per_token") or 2.2}); '
+                     f'the limit is {s["handoff_tokens"]:,} (setting handoff_tokens): shorten it')
+    return p
+
+
+def worker_path(s, agent='', now=None, cwd=None, env=os.environ):
+    now = now or time.time()
+    wd = os.path.expanduser(s.get('work_dir') or DEFAULTS['work_dir'])
+    base = wd if os.path.isabs(wd) else os.path.join(cwd or env.get('CLAUDE_PROJECT_DIR') or os.getcwd(), wd)
+    safe = ''.join(ch for ch in str(agent) if ch.isalnum() or ch in '-_')
+    name = text(s, 'worker_file', date=time.strftime('%Y-%m-%d', time.localtime(now)),
+                time=time.strftime('%H%M', time.localtime(now)), agent8=safe[:8] or 'agent', agent=safe or 'agent')
+    stem, ext = os.path.splitext(name)
+    path, n = os.path.join(base, name), 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(base, f'{stem}-{n}{ext}')
+    return path
+
+
+def worker_start(ev, s, st, now=None):
+    """SubagentStart of the clean-worker: create its result file from the template; return its instruction."""
+    path = worker_path(s, ev.get('agent_id') or '', now, ev.get('cwd'))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'x', encoding='utf-8') as f:
+        f.write(template(s, 'worker').format(created=iso_time(now), session=ev.get('session_id') or 'unknown',
+                                             project_dir=ev.get('cwd') or os.getcwd()))
+    st.setdefault('workers', {})[ev.get('agent_id') or 'agent'] = path
+    return text(s, 'worker_start_text', path=path, lines=s['worker_reply_max_lines'], chars=s['worker_reply_max_chars'])
+
+
+def check_reply(msg, s, path=None):
+    """Problems of a clean-worker reply: line 1 'File: <absolute path>' of a valid result file, then the summary."""
+    rows = [x for x in str(msg or '').strip().split('\n')]
+    p = []
+    m = re.fullmatch(r'File: (\S.*)', rows[0].strip()) if rows and rows[0].strip() else None
+    if not m: return ['the first line must be exactly "File: <absolute path of the result file>"']
+    f = m.group(1).strip().strip('`')
+    if path and os.path.abspath(f) != os.path.abspath(path): p.append(f'the file must be {path}')
+    if not os.path.isabs(f): p.append('the path must be absolute')
+    elif not os.path.exists(f): p.append(f'{f} does not exist')
+    else:
+        with open(f, encoding='utf-8', errors='ignore') as fh: bad = validate_doc(fh.read(), s, 'worker')
+        if bad: p.append('the result file is not valid: ' + '; '.join(bad))
+    summary = [x for x in rows[1:] if x.strip()]
+    if not summary: p.append('add a summary of 1 to ' + str(s['worker_reply_max_lines']) + ' lines after the File line')
+    if len(summary) > s['worker_reply_max_lines']: p.append(f'the summary has {len(summary)} lines; at most {s["worker_reply_max_lines"]}')
+    n = sum(len(x) for x in summary)
+    if n > s['worker_reply_max_chars']: p.append(f'the summary has {n} characters; at most {s["worker_reply_max_chars"]}')
+    return p
+
+
+def retry(st, key, s):
+    """Counts attempts per file or reply; False once validate_retries is used up."""
+    tries = st.setdefault('retries', {})
+    tries[key] = tries.get(key, 0) + 1
+    return tries[key] <= (s.get('validate_retries') or 0)
+
+
+def check_written(ev, s, st):
+    """PostToolUse on Write/Edit/MultiEdit of a handoff or clean-worker file: (output dict or None)."""
+    if ev.get('tool_name') not in ('Write', 'Edit', 'MultiEdit'): return None
+    path = (ev.get('tool_input') or {}).get('file_path') or ''
+    try:
+        with open(path, encoding='utf-8', errors='ignore') as f: t = f.read()
+    except OSError: return None
+    kind = doc_kind(t)
+    if not kind: return None
+    bad = validate_doc(t, s, kind)
+    if not bad:
+        st.get('retries', {}).pop(path, None)
+        latest = s.get('handoff_latest')
+        latest = DEFAULTS['handoff_latest'] if latest is None else latest
+        if kind == 'handoff' and latest and os.path.basename(path) != latest:
+            with open(os.path.join(os.path.dirname(path), latest), 'w', encoding='utf-8') as f: f.write(t)
+        return None
+    name = {'handoff': 'handoff', 'worker': 'clean-worker result'}[kind]
+    if retry(st, path, s):
+        return {'decision': 'block', 'reason': text(s, 'invalid_file_text', path=path, kind=name,
+                                                    template=template_path(s, kind), problems='; '.join(bad))}
+    return {'systemMessage': text(s, 'gave_up_text', what=path, n=s.get('validate_retries'), problems='; '.join(bad))}
+
+
+def check_worker_stop(ev, s, st):
+    """SubagentStop of the clean-worker: (output dict or None)."""
+    aid = ev.get('agent_id') or 'agent'
+    bad = check_reply(ev.get('last_assistant_message'), s, (st.get('workers') or {}).get(aid))
+    if not bad: return None
+    if retry(st, 'reply-' + aid, s):
+        return {'decision': 'block', 'reason': text(s, 'invalid_reply_text', problems='; '.join(bad))}
+    return {'systemMessage': text(s, 'gave_up_text', what='the clean-worker reply', n=s.get('validate_retries'),
+                                  problems='; '.join(bad))}
 
 
 def decide(ev, s, now=None, state=None, env=os.environ):
@@ -814,11 +1017,28 @@ def main():
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart',
                                                          'additionalContext': diet_rule(s)}}, ensure_ascii=False))
             return
+        if mode == 'worker-start':              # SubagentStart, matcher ^cache-cliff:clean-worker$
+            s = load_settings()
+            ctx_ = worker_start(ev, s, st, now)
+            save_state(sid, st)
+            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}},
+                             ensure_ascii=False))
+            return
+        if mode == 'worker-stop':               # SubagentStop, matcher ^cache-cliff:clean-worker$
+            out = check_worker_stop(ev, load_settings(), st)
+            save_state(sid, st)
+            if out: print(json.dumps(out, ensure_ascii=False))
+            return
         if mode == 'statusline':                # Claude Code status line: read-only, prints one line
             print(statusline(ev, load_settings()))
             return
         if mode == 'tool':
             s = load_settings()
+            checked = check_written(ev, s, st)
+            if checked:
+                save_state(sid, st)
+                print(json.dumps(checked, ensure_ascii=False))
+                return
             trimmed = trim_output(ev, st, s, sid)
             if trimmed is not None:                 # Claude sees the shortened output; count what it sees
                 ev = dict(ev, tool_response=trimmed)

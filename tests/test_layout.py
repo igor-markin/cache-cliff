@@ -1,4 +1,5 @@
-import os, subprocess, json, unittest
+import tempfile, os, subprocess, json, unittest
+os.chdir(tempfile.mkdtemp())   # files the tests create never land in the repo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -45,6 +46,8 @@ class Skills(unittest.TestCase):
         with open(os.path.join(ROOT, 'skills', 'handoff', 'SKILL.md')) as f: t = f.read()
         self.assertIn('name: handoff', t)
         self.assertIn('${CLAUDE_PLUGIN_ROOT}/scripts/cache_cliff.py" handoff-prompt "${CLAUDE_SESSION_ID}"', t)
-        out = subprocess.run(['python3', os.path.join(ROOT, 'scripts', 'cache_cliff.py'), 'handoff-prompt'],
-                             capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+        d = tempfile.mkdtemp()
+        out = subprocess.run(['python3', os.path.join(ROOT, 'scripts', 'cache_cliff.py'), 'handoff-prompt', 'sid'],
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             env=dict(os.environ, HOME=d, CLAUDE_PROJECT_DIR=d)).stdout
         self.assertIn('handoff-latest.md', out)

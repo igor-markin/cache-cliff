@@ -1,8 +1,9 @@
 """Offline tests. Run: python3 -m unittest discover -s tests"""
-import json, os, sys, tempfile, time, unittest
+import json, os, re, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import cache_cliff as cc
+os.chdir(tempfile.mkdtemp())   # files the tests create never land in the repo
 
 
 def iso(t): return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(t))
@@ -518,3 +519,83 @@ class SettingsSources(unittest.TestCase):
         for k in ('trim_big_output', 'stats_line', 'output_diet'): self.assertIs(cc.DEFAULTS[k], True, k)
         self.assertEqual(cc.DEFAULTS['on_hint'], 'remind')
         self.assertTrue(cc.DEFAULTS['work_dir'])
+
+
+EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'handoff-example.md')
+
+
+class StrictFiles(unittest.TestCase):
+    def setUp(self):
+        with open(EXAMPLE) as f: self.ok = f.read()
+
+    def test_example_is_valid(self):
+        self.assertEqual(cc.validate_doc(self.ok, S, 'handoff'), [])
+        self.assertEqual(cc.doc_kind(self.ok), 'handoff')
+
+    def bad(self, t):
+        return ' | '.join(cc.validate_doc(t, S, 'handoff'))
+
+    def test_each_rule(self):
+        self.assertIn('frontmatter block', self.bad('# Goal\nx'))
+        self.assertIn('frontmatter keys must be exactly', self.bad(self.ok.replace('model: claude-opus-5-5\n', '')))
+        self.assertIn('frontmatter "session" is empty', self.bad(self.ok.replace('session: 9bcc7a21-56d6-49a1-8e52-2c7016a580ad', 'session:')))
+        self.assertIn('headers must be exactly', self.bad(self.ok.replace('# Done', '# Finished')))
+        self.assertIn('headers must be exactly', self.bad(self.ok.replace('# Open questions\n\nnone\n', '')))
+        self.assertIn('"# Goal" still has the "<fill in" placeholder', self.bad(self.ok.replace('Make every', '<fill in: x> Make every')))
+        self.assertIn('"# Goal" is required', self.bad(self.ok.replace('Make every cache-cliff output a documented, tested setting with a strict format.', 'none')))
+        self.assertIn('"# Open questions" is empty', self.bad(self.ok.replace('# Open questions\n\nnone', '# Open questions\n')))
+        self.assertIn('"# Left" must be a numbered list', self.bad(self.ok.replace('1. Add', 'Add')))
+        self.assertIn('"# Commands" must put each command', self.bad(self.ok.replace('```bash\n', '').replace('```\n', '')))
+        self.assertIn('"# Next step" must be exactly one line (2 now)', self.bad(self.ok.replace('load_settings_sources.', 'load_settings_sources.\nThen push.')))
+        self.assertIn('the limit is 100', ' '.join(cc.validate_doc(self.ok, dict(S, handoff_tokens=100), 'handoff')))
+
+    def test_header_inside_code_block_is_not_a_header(self):
+        t = self.ok.replace('claude plugin validate --strict .', '# not a header')
+        self.assertEqual(cc.validate_doc(t, S, 'handoff'), [])
+
+    def test_check_written_blocks_then_copies_latest(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, 'handoff-x.md')
+        with open(p, 'w') as f: f.write(self.ok.replace('1. Add', 'Add'))
+        st, ev = {}, {'tool_name': 'Edit', 'tool_input': {'file_path': p}}
+        out = cc.check_written(ev, S, st)
+        self.assertEqual(out['decision'], 'block')
+        self.assertIn(f'cache-cliff: {p} does not match the handoff format', out['reason'])
+        self.assertIn('"# Left" must be a numbered list', out['reason'])
+        for _ in range(2): cc.check_written(ev, S, st)
+        self.assertIn('still not in the required format after 3 attempts', cc.check_written(ev, S, st)['systemMessage'])
+        with open(p, 'w') as f: f.write(self.ok)
+        self.assertIsNone(cc.check_written(ev, S, st))
+        with open(os.path.join(d, 'handoff-latest.md')) as f: self.assertEqual(f.read(), self.ok)
+        self.assertIsNone(cc.check_written({'tool_name': 'Write', 'tool_input': {'file_path': EXAMPLE + '.none'}}, S, {}))
+
+    def test_handoff_prompt_creates_file_from_template(self):
+        d = tempfile.mkdtemp()
+        p = cc.handoff_prompt(dict(S, work_dir=d), 'abcdef123456', env={'HOME': d, 'CLAUDE_PROJECT_DIR': d})
+        path = re.search(r'created (\S+) with', p).group(1)
+        with open(path) as f: t = f.read()
+        fm, secs = cc.split_doc(t)
+        self.assertEqual([k for k, _ in fm], ['cache_cliff_handoff', 'created', 'session', 'project_dir', 'model', 'context_tokens'])
+        self.assertEqual(dict(fm)['session'], 'abcdef123456')
+        self.assertRegex(dict(fm)['created'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$')
+        self.assertEqual([h for h, _ in secs], ['Goal', 'Done', 'Left', 'Key files', 'Commands', 'Decisions and constraints', 'Open questions', 'Next step'])
+        self.assertIn('still has the "<fill in" placeholder', ' '.join(cc.validate_doc(t, S, 'handoff')))
+
+    def test_worker_start_reply_and_file(self):
+        d = tempfile.mkdtemp()
+        s, st = dict(S, work_dir=d), {}
+        msg = cc.worker_start({'agent_id': 'a1b2c3d4e5', 'session_id': 's', 'cwd': d}, s, st)
+        path = st['workers']['a1b2c3d4e5']
+        self.assertIn(f'write your full result into {path}', msg)
+        self.assertRegex(os.path.basename(path), r'^result-\d{4}-\d\d-\d\d-\d{4}-a1b2c3d4\.md$')
+        self.assertNotEqual(cc.worker_path(s, 'a1b2c3d4e5', cwd=d), path)          # never reused
+        stop = lambda m: cc.check_worker_stop({'agent_id': 'a1b2c3d4e5', 'last_assistant_message': m}, s, st)
+        self.assertIn('the result file is not valid', stop(f'File: {path}\nDone.')['reason'])
+        with open(path) as f: t = f.read()
+        t = re.sub(r'<fill in[^>]*>', 'none', t).replace('# Task\n\nnone', '# Task\n\nCount lines.').replace('# Result\n\nnone', '# Result\n\n42 lines.')
+        with open(path, 'w') as f: f.write(t)
+        self.assertIsNone(stop(f'File: {path}\n42 lines.'))
+        self.assertIn('first line must be exactly', stop('Here is the result')['reason'])
+        st['retries'] = {}
+        self.assertIn('at most 5', stop(f'File: {path}\n' + '\n'.join('x' for _ in range(6)))['reason'])
+        self.assertIn('at most 600', stop(f'File: {path}\n' + 'x' * 601)['reason'])

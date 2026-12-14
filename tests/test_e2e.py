@@ -6,6 +6,8 @@ Fixture format: {"env": {...}, "transcript": "file.jsonl" | null, "events": [{"e
 A string redacted as {"__chars__": n} is expanded back to n characters of text, {"__binary__": n} to base64.
 """
 import glob, json, os, shlex, subprocess, sys, tempfile, time, unittest
+import tempfile
+os.chdir(tempfile.mkdtemp())   # files the tests create never land in the repo
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 FIXTURES = os.path.join(ROOT, 'tests', 'fixtures')
@@ -54,16 +56,16 @@ class HookContract(unittest.TestCase):
                     self.assertEqual(p.stderr, '', (event, stdin))
 
     def test_declared_events_and_speed(self):
-        self.assertEqual(set(HOOKS), {'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionStart'})
+        self.assertEqual(set(HOOKS), {'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionStart', 'SubagentStart', 'SubagentStop'})
         with tempfile.TemporaryDirectory() as home:
             for event in HOOKS:
-                p, dt = run(event, {'session_id': 'speed', 'hook_event_name': event, 'source': 'startup',
+                p, dt = run(event, {'session_id': 'speed', 'hook_event_name': event, 'source': 'startup', 'cwd': home,
                                     'tool_name': 'Bash', 'tool_input': {}, 'tool_response': 'ok', 'prompt': 'hi'}, home)
                 self.assertEqual(p.returncode, 0)
                 self.assertLess(dt, 2.0, event)
                 if p.stdout.strip():
                     out = json.loads(p.stdout)
-                    self.assertEqual(out['hookSpecificOutput']['hookEventName'], event)
+                    if 'hookSpecificOutput' in out: self.assertEqual(out['hookSpecificOutput']['hookEventName'], event)
 
 
 class Sessions(unittest.TestCase):
