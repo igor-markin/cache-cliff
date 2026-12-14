@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- `stats_in_reply_text` says to put the line in a plain message (`post_message` in Projects), not in a widget's, card's or question block's text: that text is only a preview (14.12: a thread that ended its turns with a question block never showed the line).
+- A Projects thread's first turn (`<wake reason="spawn">`, the coordinator's task with the person's messages) now gets the stats line too; it was treated as a non-human wake.
+
 ## [0.2.6] — 2026-12-14
 
 ### Added
