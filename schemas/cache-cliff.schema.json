@@ -37,10 +37,10 @@
       "default": "remind",
       "enum": [
         "remind",
-        "block"
+        "strict"
       ]
     },
-    "block_on": {
+    "strict_on": {
       "type": "string",
       "default": "any_hint",
       "enum": [
@@ -454,9 +454,9 @@
       "type": "string",
       "default": "cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time write long output to a file and read only what you need with {search}; keep chat replies under {long} characters with a file link for the rest."
     },
-    "block_text": {
+    "strict_text": {
       "type": "string",
-      "default": " Your message was not sent (setting on_hint=block). Send it again to continue in this session."
+      "default": " Your message was not sent (setting on_hint=strict). Send it again to continue in this session."
     },
     "trim_keep_chars": {
       "type": "number",

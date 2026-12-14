@@ -12,7 +12,7 @@ This hook runs on every prompt (UserPromptSubmit), reads the session transcript,
   first = w if the cache has expired, else step
 
 When a fresh session is at least `min_saving_pct` cheaper over the next N steps, it shows one hint (to you, to
-the model, or both). Pure Python, no dependencies, no network; it blocks a prompt only with `on_hint: block`.
+the model, or both). Pure Python, no dependencies, no network; it blocks a prompt only with `on_hint: strict`.
 Settings: see DEFAULTS and README.md.
 
 Where there is no usable transcript (Claude Projects threads), the hint is an ESTIMATE from counted characters
@@ -79,8 +79,8 @@ DEFAULTS = {
     'min_saving_pct': 20,       # hint only when the fresh session is at least this % cheaper over steps_ahead; 0 = any saving
     'reset_ratio': 0.5,         # context fell below this share of the last hint -> it was compacted, hint anew
     'miss_rate_min_calls': 10,  # measure the miss rate only after this many model calls; no hint before
-    'on_hint': 'remind',        # 'remind': show the hint, the message goes on; 'block': stop the message once, resend to go on
-    'block_on': 'any_hint',     # with on_hint=block: 'any_hint', or 'cache_expired' (only after idle longer than the TTL)
+    'on_hint': 'remind',        # 'remind': show the hint, the message goes on; 'strict': stop the message once, resend to go on
+    'strict_on': 'any_hint',    # with on_hint=strict: 'any_hint', or 'cache_expired' (only after idle longer than the TTL)
     'show_to': 'auto',          # 'user' (systemMessage), 'model' (additionalContext), 'both'; auto = both, model in Projects
     'surface': 'auto',          # 'cli' (/clear, /compact) or 'project' (new thread only); auto = detect
     'default_model': 'claude-opus-5-5',  # prices used when the transcript names no known model
@@ -205,7 +205,7 @@ DEFAULTS = {
     'nudge_text': ('cache-cliff: that {tool} result was {chars} characters and is now re-read on every step. Next time '
                    'write long output to a file and read only what you need with {search}; keep chat replies under '
                    '{long} characters with a file link for the rest.'),
-    'block_text': ' Your message was not sent (setting on_hint=block). Send it again to continue in this session.',
+    'strict_text': ' Your message was not sent (setting on_hint=strict). Send it again to continue in this session.',
     'trim_keep_chars': 0,       # characters kept at the start and at the end of each stream; 0 = long_output_chars / 2
     'trim_marker': ('[cache-cliff: {omitted} of {total} characters omitted. Full output: {path}. Read only the lines '
                     'you need with {search}.]'),
@@ -443,7 +443,7 @@ def _cast(v, e):
     return e
 
 
-ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired'],
+ENUMS = {'on_hint': ['remind', 'strict'], 'strict_on': ['any_hint', 'cache_expired'],
          'show_to': ['auto', 'user', 'model', 'both'], 'surface': ['auto', 'cli', 'project'],
          'stats_in_reply': ['auto', 'on', 'off'], 'project_handoff': ['self', 'advise'], 'stats_style': ['auto', 'full', 'short'],
          'worker_model_default': ['', 'caller', 'haiku', 'sonnet', 'opus', 'fable'],
@@ -451,6 +451,15 @@ ENUMS = {'on_hint': ['remind', 'block'], 'block_on': ['any_hint', 'cache_expired
          'worker_effort': ['low', 'medium', 'high', 'xhigh', 'max']}
 MODEL_RANK = ['haiku', 'sonnet', 'opus', 'fable']   # cheapest first, by Anthropic list prices
 STATS_PARTS = ['context', 'compacted', 'cache', 'turn', 'session', 'subagents', 'next', 'agents', 'files']
+OLD_NAMES = {'block_on': 'strict_on', 'block_text': 'strict_text'}   # renamed in 0.2.9; old names still work
+
+
+def _legacy(k, v):
+    """Old setting names and on_hint=block (before 0.2.9) as their new names."""
+    k = OLD_NAMES.get(k, k)
+    return k, ('strict' if k == 'on_hint' and v == 'block' else v)
+
+
 CONFIG_ERRORS = []      # filled by load_settings_sources; shown at session start and by /cache-cliff:settings
 
 
@@ -507,6 +516,7 @@ def load_settings_sources(env=os.environ):
         if not isinstance(d, dict):
             CONFIG_ERRORS.append(f'{label}: must be a JSON object'); continue
         for k, v in d.items():
+            k, v = _legacy(k, v)
             bad = config_problems(k, v)
             if bad: CONFIG_ERRORS.append(f'{label}: {bad}')
             else: out[k] = (v, label)
@@ -516,9 +526,12 @@ def load_settings_sources(env=os.environ):
     except (OSError, ValueError, AttributeError): opts = {}
     for k, v in DEFAULTS.items():
         if isinstance(v, dict): continue
-        for val, label in ((opts.get(k), 'plugin options'), (env.get('CLAUDE_PLUGIN_OPTION_' + k.upper()), 'plugin options'),
-                           (env.get('CACHE_CLIFF_' + k.upper()), 'env CACHE_CLIFF_' + k.upper())):
+        names = [o for o, n in OLD_NAMES.items() if n == k] + [k]    # the new name wins over the old one
+        for val, label in [x for n in names for x in ((opts.get(n), 'plugin options'),
+                                                      (env.get('CLAUDE_PLUGIN_OPTION_' + n.upper()), 'plugin options'))] + \
+                          [(env.get('CACHE_CLIFF_' + n.upper()), 'env CACHE_CLIFF_' + n.upper()) for n in names]:
             if val in (None, ''): continue
+            val = _legacy(k, val)[1]
             try: cast = _cast(v, val)
             except ValueError:
                 CONFIG_ERRORS.append(f'{label}: "{k}" must be a {_json_type(v)} (got "{val}")'); continue
@@ -633,7 +646,7 @@ def payoff_steps(c, S, H, miss, ttl, pause_min, price, price_fresh=None, limit=1
 def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0, handoff_out=None):
     """USD for the next n steps: staying (context c) vs a fresh session (S + H). Each side is priced at the
     tier for its own prompt length.
-    handoff_out None: you start fresh before this turn (on_hint: block, or the stats line before your next
+    handoff_out None: you start fresh before this turn (on_hint: strict, or the stats line before your next
     prompt), so staying pays this turn's write, cold if the cache expired.
     handoff_out = output price per MTok: this turn runs here anyway (on_hint: remind), so its cost, a cold
     re-write included, is the same on both sides and is left out. Both sides count the n steps after it, and
@@ -1476,7 +1489,7 @@ def diet_nudge(ev, st, s, chars):
     return fmt_nudge(s, ev.get('tool_name'), chars)
 
 
-BLOCK_TAIL = DEFAULTS['block_text']
+BLOCK_TAIL = DEFAULTS['strict_text']
 
 
 def prompt_hash(p):
@@ -1484,13 +1497,13 @@ def prompt_hash(p):
 
 
 def should_block(s, st):
-    """Block only when asked to; with block_on=cache_expired, only when this hint found the cache expired."""
+    """Block only with on_hint=strict; with strict_on=cache_expired, only when this hint found the cache expired."""
     return would_block(s, bool(st.get('hint_cold')))
 
 
 def would_block(s, cold):
-    if s.get('on_hint') != 'block': return False
-    if s.get('block_on') == 'cache_expired': return cold
+    if s.get('on_hint') != 'strict': return False
+    if s.get('strict_on') == 'cache_expired': return cold
     return True
 
 
@@ -1802,7 +1815,7 @@ def main():
             if extra: emit('UserPromptSubmit', {'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': extra}}, s)
             return
         if block:
-            emit('UserPromptSubmit', {'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'block_text'), 'block_text')}, s)
+            emit('UserPromptSubmit', {'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'strict_text'), 'strict_text')}, s)
             return
         show = s['show_to']
         if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'

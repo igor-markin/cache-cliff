@@ -508,7 +508,7 @@ class Texts(unittest.TestCase):
     def test_every_text_is_a_setting(self):
         for k in ('hint_text', 'hint_cold_text', 'hint_warm_text', 'hint_share_text', 'hint_measured_text',
                   'hint_estimate_text', 'hint_unsized_text', 'cache_warm_text', 'cache_expired_text', 'diet_rule',
-                  'worker_note', 'nudge_text', 'block_text', 'trim_marker', 'stats_texts', 'handoff_prompt',
+                  'worker_note', 'nudge_text', 'strict_text', 'trim_marker', 'stats_texts', 'handoff_prompt',
                   'advice_cli', 'advice_project', 'advice_project_self', 'estimate_error'):
             self.assertIn(k, cc.DEFAULTS, k)
 
@@ -555,7 +555,7 @@ class SettingsSources(unittest.TestCase):
         self.assertIn('| `steps_ahead` | `6` | <project>/.claude/cache-cliff.json |', r)
         self.assertIn('(`/plugin` → Installed → cache-cliff → Configure options)', r)
 
-    def test_defaults_on_except_block(self):
+    def test_defaults_on_except_strict(self):
         for k in ('trim_big_output', 'stats_line', 'output_diet'): self.assertIs(cc.DEFAULTS[k], True, k)
         self.assertEqual(cc.DEFAULTS['on_hint'], 'remind')
         self.assertTrue(cc.DEFAULTS['work_dir'])
@@ -648,6 +648,20 @@ class ConfigSchema(unittest.TestCase):
             self.assertEqual(json.load(f), json.loads(json.dumps(cc.config_schema())))
         self.assertEqual(set(cc.config_schema()['properties']), set(cc.DEFAULTS))
 
+    def test_old_block_names_still_work(self):
+        home = tempfile.mkdtemp(); os.makedirs(os.path.join(home, '.claude'))
+        with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f:
+            json.dump({'on_hint': 'block', 'block_on': 'cache_expired'}, f)
+        s = cc.load_settings({'HOME': home, 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp()})
+        self.assertEqual((s['on_hint'], s['strict_on']), ('strict', 'cache_expired'))
+        self.assertEqual(cc.CONFIG_ERRORS, [])
+        env = {'HOME': tempfile.mkdtemp(), 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp(),
+               'CACHE_CLIFF_ON_HINT': 'block', 'CACHE_CLIFF_BLOCK_ON': 'cache_expired', 'CACHE_CLIFF_BLOCK_TEXT': ' x'}
+        s = cc.load_settings(env)
+        self.assertEqual((s['on_hint'], s['strict_on'], s['strict_text']), ('strict', 'cache_expired', ' x'))
+        env['CACHE_CLIFF_STRICT_ON'] = 'any_hint'                   # the new name wins
+        self.assertEqual(cc.load_settings(env)['strict_on'], 'any_hint')
+
     def test_invalid_values_are_skipped_and_reported(self):
         home = tempfile.mkdtemp(); os.makedirs(os.path.join(home, '.claude'))
         with open(os.path.join(home, '.claude', 'cache-cliff.json'), 'w') as f:
@@ -656,7 +670,7 @@ class ConfigSchema(unittest.TestCase):
         s = cc.load_settings(env)
         self.assertEqual((s['on_hint'], s['steps_ahead'], s['handoff_tokens']), ('remind', 10, 3000))
         self.assertEqual(cc.CONFIG_ERRORS, [
-            '~/.claude/cache-cliff.json: "on_hint" must be one of remind, block (got "stop")',
+            '~/.claude/cache-cliff.json: "on_hint" must be one of remind, strict (got "stop")',
             '~/.claude/cache-cliff.json: "steps_ahead" must be a number (got "ten")',
             '~/.claude/cache-cliff.json: unknown setting "nope"',
             '~/.claude/cache-cliff.json: "stats_parts" items must be among context, compacted, cache, turn, session, subagents, next, agents, files',

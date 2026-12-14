@@ -7,11 +7,11 @@
 
 Hints are decided as cache_cliff.decide() does (measure, costs with handoff_out when the turn runs here,
 min_saving_pct, remind_every_tokens, reset_ratio; idle from the last main-conversation model call), with
-on_hint=remind for --mode remind and on_hint=block for --mode ideal. Call prices: cache_cliff.call_cost.
+on_hint=remind for --mode remind and on_hint=strict for --mode ideal. Call prices: cache_cliff.call_cost.
 --prices: JSON {"prices": {"model": [in, w5m, w1h, hit]}, "output_prices": {"model": usd}} added on top.
 
 After a hint switches the session:
-  ideal   (block) the next call is the fresh session's first call: it writes S+H + its own new input;
+  ideal   (strict) the next call is the fresh session's first call: it writes S+H + its own new input;
           later calls read (real read - off), off = context left behind.
   remind  the hint turn runs in the old session at its real cost; at the next prompt a handoff turn is
           added (c read warm + H output tokens), then the fresh session starts as in ideal.
@@ -84,7 +84,7 @@ def main_run(a):
     import cache_cliff as cc
     env = {}
     s = cc.load_settings(env=env)
-    s['on_hint'] = 'remind' if a.mode == 'remind' else 'block'   # ideal = block (block_on any_hint)
+    s['on_hint'] = 'remind' if a.mode == 'remind' else 'strict'   # ideal = strict (strict_on any_hint)
     WHERE = cc.surface(s, {})
     if a.prices:
         extra = json.load(open(a.prices))
