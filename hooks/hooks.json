@@ -67,6 +67,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py handback",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

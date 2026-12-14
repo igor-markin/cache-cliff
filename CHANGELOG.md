@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - clean-worker: the result file is created from `templates/worker-result.md` at SubagentStart and checked after every edit; the reply (`File: <path>` + at most 5 lines) is checked at SubagentStop.
 - Every user-facing text, size and format is a setting (hint pieces, nudge, block text, rule, worker note, trim marker and sizes, stats and status line parts and texts, time and money format, compaction defaults, state folder). docs/formats.md documents each format; golden tests assert each; `checked()` refuses to emit a malformed output.
 - `schemas/cache-cliff.schema.json`; settings from files, plugin options and environment are validated on load, invalid ones are ignored and reported at session start and in `/cache-cliff:settings`.
+- Every hook output goes through `emit`, which checks it against the documented hook output shape before printing; the settings report and the handoff instruction are checked too.
+- `/cache-cliff:handoff`: the reply is checked at Stop (bare path of the new file, then the Next step line; `invalid_handoff_reply_text`), after a live run where line 1 was not a bare path.
+- clean-worker: the report is also checked at PreToolUse of `SubagentHandback`, where newer Claude Code passes it; SubagentStop skips a report already checked there.
+
 - `echo_tools`: Write/Edit output is no longer counted or nudged (Claude sees only a short confirmation).
 - docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
 - `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.
@@ -25,6 +29,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Plugin subagent `cache-cliff:clean-worker`: does a self-contained task with no conversation history, saves the full result in `work_dir` and returns only the path and a short summary. The session-start rule mentions it.
 - `on_hint: block` stops the message that triggers a hint, once, and shows the hint with your original message; resend it to continue. `block_on: cache_expired` blocks only when the cache expired after an idle break. Default stays `remind`.
 - Price for Claude Fable 5.1 (input $10, 5m write $12.50, 1h write $20, cache hit $0.25 per MTok, from the pricing page, checked 2026-12-14).
+
+### Fixed
+- The no-transcript estimate logged and priced `default_model` (claude-opus-5-5) for a session on another model, e.g. at a resumed session's first prompt. The model is now taken from PostToolUse and Stop payloads; without one it is shown as `unknown`.
 
 ## [0.2.1] — unreleased
 

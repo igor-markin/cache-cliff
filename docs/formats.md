@@ -40,7 +40,9 @@ cache-cliff: the stats line was not shown because it is malformed: it has the un
 | [Handoff file](#handoff-file) | template + Claude | `handoff_*` | `StrictFiles.*` | — | `validate_doc` after every Write/Edit |
 | [clean-worker result file](#clean-worker-result-file) | template + the agent | `worker_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `validate_doc` after every Write/Edit |
 | [clean-worker reply](#clean-worker-reply) | the agent | `worker_reply_max_*` | `StrictFiles.test_worker_start_reply_and_file` | — | `check_reply` at SubagentStop |
-| [Settings report](#settings-report) | `fmt_settings_report` | — | `Golden.test_settings_report_header_and_rows` | — | — |
+| [Settings report](#settings-report) | `fmt_settings_report` | — | `Golden.test_settings_report_header_and_rows`, `HookOutput.test_command_modes_print_valid_text` | `checked` (templates may be shown) | — |
+| [Handoff instruction](#handoff-file) | `handoff_prompt` | `handoff_prompt`, `handoff_latest_text` | `Handoff.*`, `HookOutput.test_command_modes_print_valid_text` | `checked` | — |
+| [Hook JSON output](#hook-json-output) | `emit` | — (fixed by Claude Code) | `HookOutput.*` | `hook_output_problems` | — |
 | [Settings file](#settings-file-cache-cliffjson) | you | — | `ConfigSchema.*` | — | `config_problems` on every load |
 | [Log file line](#log-file-line) | `fmt_log`, `fmt_log_line` | — (fixed, machine-readable) | `Golden.test_log_line` | — | — |
 | [State file](#state-file) | `save_state` | — (internal) | `Golden.test_state_file_is_json_object` | — | — |
@@ -91,7 +93,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 
 ## Stats line
 
-One line after each reply, shown only to you (`systemMessage` of the Stop hook).
+One line after each reply, shown only to you (`systemMessage` of the Stop hook). Shown in the Claude Code CLI; as of 2026-12-14 it is not visible in claude.ai project threads ([evidence](evidence.md#stats-line)).
 
 ```text
 {prefix}{context}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
@@ -169,6 +171,10 @@ If the file is not valid, Claude gets `invalid_file_text`, which lists every pro
 
 A full valid example: [handoff-example.md](handoff-example.md).
 
+## Handoff reply
+
+After `/cache-cliff:handoff`, Claude's reply must be at most two lines: line 1 is exactly the path of the new handoff file (backticks allowed), line 2 the Next step line. The Stop hook checks it with `check_handoff_reply`. If it is not valid, Claude is kept going with `invalid_handoff_reply_text` (Stop `decision: block`). After `validate_retries` attempts, you get `gave_up_text`.
+
 ## clean-worker result file
 
 When `cache-cliff:clean-worker` starts (`SubagentStart`), the plugin creates a new file from [templates/worker-result.md](../templates/worker-result.md):
@@ -237,3 +243,17 @@ Skipped prompts:
 ## State file
 
 `<state_dir>/<session id>.json` is a JSON object, written atomically through a `.tmp` file. It is internal: its keys may change between versions.
+
+## Hook JSON output
+
+Every hook prints through `emit(event, output)`. Before printing, `hook_output_problems` checks the output against the documented shape for that event ([hooks reference](https://code.claude.com/docs/en/hooks)):
+- **Top level:** only `systemMessage`, `decision`, `reason` and `hookSpecificOutput`. Each text must be non-empty.
+- **`decision`:** only `"block"`, always with a `reason`, and only for UserPromptSubmit, PostToolUse, Stop and SubagentStop.
+- **`hookSpecificOutput.hookEventName`:** must equal the event.
+- **Other `hookSpecificOutput` fields allowed per event:**
+  - SessionStart, UserPromptSubmit, SubagentStart: `additionalContext`;
+  - PostToolUse: `additionalContext`, `updatedToolOutput`;
+  - Stop, SubagentStop: none.
+- **`updatedToolOutput`:** must keep the Bash shape, with `stdout` and `stderr` as text ("The value must match the tool's output shape").
+
+A malformed output is never printed. You get `format_error_text` naming the event instead.

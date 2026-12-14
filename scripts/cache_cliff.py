@@ -90,7 +90,8 @@ DEFAULTS = {
                        '{handoff_file} with the required frontmatter and headers: fill it in with the Edit tool, keep '
                        'every header exactly and in order, replace every "<fill in" placeholder, write "none" where '
                        'there is nothing. cache-cliff checks the file after each edit and tells you what to fix{latest}. '
-                       'Reply with only the file path and the Next step line.'),
+                       'Then reply with exactly two lines and nothing else: line 1 is the bare path {handoff_file} '
+                       '(no other words, no backticks), line 2 is the Next step line. cache-cliff checks the reply.'),
     'handoff_template': '',     # '' = templates/handoff.md of the plugin: frontmatter keys and # headers, in order
     'handoff_file': 'handoff-{date}-{time}-{session8}.md',  # in work_dir; never overwritten: -2, -3 are added
     'handoff_latest_text': '; once it is valid, cache-cliff copies it to {path}',
@@ -113,6 +114,7 @@ DEFAULTS = {
                           'most {lines} summary lines ({chars} characters).'),
     'invalid_file_text': 'cache-cliff: {path} does not match the {kind} format ({template}). Fix: {problems}',
     'invalid_reply_text': 'cache-cliff: your reply does not match the clean-worker format. Fix: {problems}',
+    'invalid_handoff_reply_text': 'cache-cliff: your reply does not match the handoff format. Fix: {problems}',
     'gave_up_text': 'cache-cliff: {what} is still not in the required format after {n} attempts: {problems}',
     'format_error_text': 'cache-cliff: the {what} was not shown because it is malformed: {problem}. Check the setting {setting}.',
     'config_error_text': 'cache-cliff: settings ignored: {errors}',
@@ -645,7 +647,7 @@ def handoff_path(s, sid='', now=None, env=os.environ):
     return path
 
 
-def handoff_prompt(s, sid='', now=None, env=os.environ):
+def handoff_prompt(s, sid='', now=None, env=os.environ, state=None):
     """Creates the new handoff file from the template (frontmatter filled with measured values) and returns
     the instruction for Claude."""
     now = now or time.time()
@@ -658,6 +660,7 @@ def handoff_prompt(s, sid='', now=None, env=os.environ):
                   model=model or 'unknown', context_tokens=c)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'x', encoding='utf-8') as f: f.write(template(s, 'handoff').format(**fields))
+    if state is not None: state['handoff'] = path      # the Stop hook checks the reply against this path
     latest = s.get('handoff_latest')
     latest = DEFAULTS['handoff_latest'] if latest is None else latest
     also = text(s, 'handoff_latest_text', path=os.path.join(os.path.dirname(path), latest)) if latest else ''
@@ -825,9 +828,62 @@ def check_written(ev, s, st):
                                                          problems='; '.join(bad)), 'gave_up_text')}
 
 
-def check_worker_stop(ev, s, st):
-    """SubagentStop of the clean-worker: (output dict or None)."""
+def check_handoff_reply(msg, s, path=None):
+    """Problems of a /cache-cliff:handoff reply: line 1 the bare absolute path of the handoff file, then at most
+    one line (the Next step line); [] = valid."""
+    rows = [x.strip() for x in str(msg or '').strip().split('\n') if x.strip()]
+    if not rows: return ['the reply is empty; line 1 must be the bare path of the handoff file']
+    f, p = rows[0].strip('`'), []
+    if path and (not os.path.isabs(f) or os.path.abspath(f) != os.path.abspath(path)):
+        p.append(f'line 1 must be exactly {path}, with no other words')
+    elif not os.path.isabs(f): p.append('line 1 must be only the absolute path of the handoff file, no other words')
+    elif not os.path.exists(f): p.append(f'{f} does not exist')
+    if len(rows) > 2: p.append(f'the reply has {len(rows)} lines; at most 2 (the path and the Next step line)')
+    return p
+
+
+def check_handoff_stop(ev, s, st):
+    """Stop after /cache-cliff:handoff: (output dict or None). Clears the pending check once valid or given up."""
+    path = st.get('handoff')
+    if not path: return None
+    bad = check_handoff_reply(ev.get('last_assistant_message'), s, path)
+    if not bad:
+        st.pop('handoff', None)
+        return None
+    if retry(st, 'handoff-reply-' + path, s):
+        return {'decision': 'block', 'reason': checked(s, 'reply check', text(s, 'invalid_handoff_reply_text',
+                                                                             problems='; '.join(bad)), 'invalid_handoff_reply_text')}
+    st.pop('handoff', None)
+    return {'systemMessage': checked(s, 'reply check', text(s, 'gave_up_text', what='the handoff reply',
+                                                          n=s.get('validate_retries'), problems='; '.join(bad)), 'gave_up_text')}
+
+
+WORKER = 'cache-cliff:clean-worker'
+
+
+def check_handback(ev, s, st):
+    """PreToolUse on SubagentHandback inside the clean-worker: the report is tool_input.message (hooks reference,
+    SubagentStop: "The report is that call's `message` input"). Denied with the list of problems until it matches."""
+    if ev.get('agent_type') != WORKER or ev.get('tool_name') != 'SubagentHandback': return None
     aid = ev.get('agent_id') or 'agent'
+    bad = check_reply((ev.get('tool_input') or {}).get('message'), s, (st.get('workers') or {}).get(aid))
+    if not bad:
+        st.setdefault('handback', {})[aid] = True
+        return None
+    if retry(st, 'reply-' + aid, s):
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                       'permissionDecisionReason': checked(s, 'reply check', text(
+                                           s, 'invalid_reply_text', problems='; '.join(bad)), 'invalid_reply_text')}}
+    st.setdefault('handback', {})[aid] = True
+    return {'systemMessage': checked(s, 'reply check', text(s, 'gave_up_text', what='the clean-worker reply',
+                                                          n=s.get('validate_retries'), problems='; '.join(bad)), 'gave_up_text')}
+
+
+def check_worker_stop(ev, s, st):
+    """SubagentStop of the clean-worker: (output dict or None). With SubagentHandback the report was already
+    checked at PreToolUse, and last_assistant_message is only closing text."""
+    aid = ev.get('agent_id') or 'agent'
+    if (st.get('handback') or {}).get(aid): return None
     bad = check_reply(ev.get('last_assistant_message'), s, (st.get('workers') or {}).get(aid))
     if not bad: return None
     if retry(st, 'reply-' + aid, s):
@@ -852,15 +908,62 @@ LOG_FORMATS = {   # log_file lines: fixed, machine-readable, space-separated key
 PLACEHOLDER = re.compile(r'\{[A-Za-z_][A-Za-z0-9_]*\}')
 
 
-def checked(s, what, value, setting, one_line=False):
+def checked(s, what, value, setting, one_line=False, shows_templates=False):
     """Runtime format check before anything is emitted: a non-empty string, no unfilled {field}, one line where
     the format is one line. A malformed value is never emitted: the format error message is, naming the setting."""
     problem = None
     if not isinstance(value, str) or not value.strip(): problem = 'it is empty'
-    elif PLACEHOLDER.search(value): problem = f'it has the unfilled field {PLACEHOLDER.search(value).group(0)}'
+    elif not shows_templates and PLACEHOLDER.search(value): problem = f'it has the unfilled field {PLACEHOLDER.search(value).group(0)}'
     elif one_line and '\n' in value.strip(): problem = 'it must be one line'
     if problem is None: return value
     return text(s, 'format_error_text', what=what, problem=problem, setting=setting)
+
+
+HOOK_FIELDS = {   # what each hook may return, per https://code.claude.com/docs/en/hooks (the events cache-cliff uses)
+    'SessionStart': {'additionalContext'},
+    'UserPromptSubmit': {'additionalContext'},
+    'PostToolUse': {'additionalContext', 'updatedToolOutput'},
+    'SubagentStart': {'additionalContext'},
+    'PreToolUse': {'permissionDecision', 'permissionDecisionReason'},
+    'Stop': set(),
+    'SubagentStop': set(),
+}
+DECISION_EVENTS = {'UserPromptSubmit', 'PostToolUse', 'Stop', 'SubagentStop'}
+
+
+def hook_output_problems(event, out):
+    """Why a hook's JSON output does not match the documented shape for its event, or None."""
+    if not isinstance(out, dict) or not out: return 'it must be a non-empty JSON object'
+    extra = set(out) - {'systemMessage', 'decision', 'reason', 'hookSpecificOutput'}
+    if extra: return 'unknown top-level fields ' + ', '.join(sorted(extra))
+    for k in ('systemMessage', 'reason'):
+        if k in out and not (isinstance(out[k], str) and out[k].strip()): return k + ' must be non-empty text'
+    if 'decision' in out:
+        if event not in DECISION_EVENTS: return 'decision is not allowed for ' + event
+        if out['decision'] != 'block' or 'reason' not in out: return 'decision must be "block" with a reason'
+    h = out.get('hookSpecificOutput')
+    if h is not None:
+        if not isinstance(h, dict) or h.get('hookEventName') != event: return 'hookSpecificOutput.hookEventName must be ' + event
+        extra = set(h) - {'hookEventName'} - HOOK_FIELDS.get(event, set())
+        if extra: return 'hookSpecificOutput fields not allowed for ' + event + ': ' + ', '.join(sorted(extra))
+        if 'additionalContext' in h and not (isinstance(h['additionalContext'], str) and h['additionalContext'].strip()):
+            return 'additionalContext must be non-empty text'
+        if 'permissionDecision' in h and (h['permissionDecision'] not in ('allow', 'deny', 'ask')
+                                          or not str(h.get('permissionDecisionReason') or '').strip()):
+            return 'permissionDecision must be allow, deny or ask, with a permissionDecisionReason'
+        u = h.get('updatedToolOutput')
+        if u is not None and not (isinstance(u, dict) and isinstance(u.get('stdout'), str) and isinstance(u.get('stderr'), str)):
+            return 'updatedToolOutput must keep the Bash shape (stdout and stderr text)'
+    return None
+
+
+def emit(event, out, s=DEFAULTS):
+    """The only way a hook prints: the JSON output is checked against the documented shape first. A malformed
+    output is never printed; the user is told instead (format_error_text)."""
+    bad = hook_output_problems(event, out)
+    if bad:
+        out = {'systemMessage': text(s, 'format_error_text', what=event + ' output', problem=bad, setting='(code)')}
+    print(json.dumps(out, ensure_ascii=False))
 
 
 def fmt_log(key, **kw):
@@ -884,6 +987,7 @@ money = fmt_money
 
 def fmt_hint(s, where, est, c, S, H, miss, ttl, pause, model, stay, fresh, cw, src, image_tokens=0, unsized=0):
     """The break-even hint (settings hint_*)."""
+    if model == 'unknown': model = f'model unknown, priced as {s["default_model"]}'
     cold = text(s, 'hint_cold_text', idle=int(pause), ttl=ttl) if pause > ttl else ''
     share = text(s, 'hint_share_text', pct=f'{c / cw:.1%}', compact=f'{cw:,}', source=src) if cw else ''
     warm = '' if pause > ttl else text(s, 'hint_warm_text', cache=cache_state(pause, ttl, s))
@@ -949,6 +1053,14 @@ def fmt_status(s, d):
     return checked(s, 'status line', line, 'stats_texts', one_line=True)
 
 
+def remember_model(ev, st):
+    """Keeps the session's model from a hook payload that names it (PostToolUse, Stop; SessionStart and
+    UserPromptSubmit do not in the 14.12 recordings), for the estimate when the transcript has no calls yet."""
+    m = ev.get('model')
+    if isinstance(m, dict): m = m.get('id') or ''
+    if isinstance(m, str) and m.strip(): st['model'] = m.strip().split('[')[0]
+
+
 def decide(ev, s, now=None, state=None, env=os.environ):
     """Returns (message or None, log line). `state` is this session's dict and is updated in place."""
     now = now or time.time()
@@ -970,7 +1082,8 @@ def decide(ev, s, now=None, state=None, env=os.environ):
         c = int(k * (S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0)))
         miss = s['miss_rate'] or s['estimate_miss_rate']
         ttl = s['cache_ttl_minutes'] or 5
-        model = s['default_model']
+        remember_model(ev, st)
+        model = st.get('model') or 'unknown'   # priced as default_model by rates(); logged as unknown, not as a guess
         last, est = st.get('prev_last'), True
     pause = (now - (last or now)) / 60
     H = s['handoff_tokens']
@@ -1134,13 +1247,18 @@ def main():
         mode = sys.argv[1] if len(sys.argv) > 1 else 'prompt'
         STATE_DIR = state_dir(load_settings())
         if mode == 'handoff-prompt':            # for the /cache-cliff:handoff skill; no stdin; argv[2] = session id
-            print(handoff_prompt(load_settings(), sys.argv[2] if len(sys.argv) > 2 else ''))
+            s = load_settings()
+            hsid = sys.argv[2] if len(sys.argv) > 2 else ''
+            hst = load_state(hsid) if hsid else {}
+            msg = checked(s, 'handoff instruction', handoff_prompt(s, hsid, state=hst), 'handoff_prompt')
+            if hsid: save_state(hsid, hst)
+            print(msg)
             return
         if mode == 'schema':                    # writes schemas/cache-cliff.schema.json
             print(json.dumps(config_schema(), indent=2, ensure_ascii=False))
             return
         if mode == 'settings':                  # for the /cache-cliff:settings skill; no stdin
-            print(fmt_settings_report())
+            print(checked(load_settings(), 'settings report', fmt_settings_report(), '(code)', shows_templates=True))
             return
         ev = json.load(sys.stdin)
         sid = ev.get('session_id') or ev.get('transcript_path') or 'default'
@@ -1156,29 +1274,36 @@ def main():
                 s, 'config_error_text', errors='; '.join(CONFIG_ERRORS)), 'config_error_text')
             if s.get('output_diet'):
                 out['hookSpecificOutput'] = {'hookEventName': 'SessionStart', 'additionalContext': diet_rule(s)}
-            if out: print(json.dumps(out, ensure_ascii=False))
+            if out: emit('SessionStart', out, s)
             return
         if mode == 'worker-start':              # SubagentStart, matcher ^cache-cliff:clean-worker$
             s = load_settings()
             ctx_ = worker_start(ev, s, st, now)
             save_state(sid, st)
-            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}},
-                             ensure_ascii=False))
+            emit('SubagentStart', {'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': ctx_}}, s)
+            return
+        if mode == 'handback':                  # PreToolUse, matcher SubagentHandback
+            s = load_settings()
+            out = check_handback(ev, s, st)
+            save_state(sid, st)
+            if out: emit('PreToolUse', out, s)
             return
         if mode == 'worker-stop':               # SubagentStop, matcher ^cache-cliff:clean-worker$
-            out = check_worker_stop(ev, load_settings(), st)
+            s = load_settings()
+            out = check_worker_stop(ev, s, st)
             save_state(sid, st)
-            if out: print(json.dumps(out, ensure_ascii=False))
+            if out: emit('SubagentStop', out, s)
             return
         if mode == 'statusline':                # Claude Code status line: read-only, prints one line
             print(statusline(ev, load_settings()))
             return
         if mode == 'tool':
             s = load_settings()
+            remember_model(ev, st)
             verdict = check_written(ev, s, st)
             if verdict:
                 save_state(sid, st)
-                print(json.dumps(verdict, ensure_ascii=False))
+                emit('PostToolUse', verdict, s)
                 return
             trimmed = trim_output(ev, st, s, sid)
             if trimmed is not None:                 # Claude sees the shortened output; count what it sees
@@ -1189,19 +1314,23 @@ def main():
             nudge = None if trimmed is not None else diet_nudge(ev, st, s, m_out[0])   # text only, never images
             save_state(sid, st)
             if trimmed is not None:
-                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
-                                                         'updatedToolOutput': trimmed}}, ensure_ascii=False))
+                emit('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'updatedToolOutput': trimmed}}, s)
                 return
             if nudge:
-                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
-                                                         'additionalContext': nudge}}, ensure_ascii=False))
+                emit('PostToolUse', {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': nudge}}, s)
             return
         if mode == 'stop':
             s = load_settings()
             tally(st, measure_size(ev.get('last_assistant_message'), s), now)
+            remember_model(ev, st)
+            verdict = check_handoff_stop(ev, s, st)
             save_state(sid, st)
+            if verdict and verdict.get('decision') == 'block':
+                emit('Stop', verdict, s)
+                return
             line = stats_line(ev, s, st, now)
-            if line: print(json.dumps({'systemMessage': line}, ensure_ascii=False))
+            if verdict: line = verdict['systemMessage'] + ('\n' + line if line else '')
+            if line: emit('Stop', {'systemMessage': line}, s)
             return
         s = load_settings()
         st['prev_last'] = st.get('last')
@@ -1220,7 +1349,7 @@ def main():
             except OSError: pass
         if not msg: return
         if block:
-            print(json.dumps({'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'block_text'), 'block_text')}, ensure_ascii=False))
+            emit('UserPromptSubmit', {'decision': 'block', 'reason': checked(s, 'block reason', msg + text(s, 'block_text'), 'block_text')}, s)
             return
         show = s['show_to']
         if show not in ('user', 'model', 'both'): show = 'model' if surface(s) == 'project' else 'both'
@@ -1228,7 +1357,7 @@ def main():
         if show in ('user', 'both'): out['systemMessage'] = msg
         if show in ('model', 'both'):
             out['hookSpecificOutput'] = {'hookEventName': 'UserPromptSubmit', 'additionalContext': msg}
-        print(json.dumps(out, ensure_ascii=False))
+        emit('UserPromptSubmit', out, s)
     except Exception:
         pass   # a hint is never worth a broken prompt
 
