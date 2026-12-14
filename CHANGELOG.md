@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Strict mode left out the turn that writes the handoff. That turn runs in the old session and reads the whole context, re-written when the cache expired. `costs()` now adds it to the fresh side in strict mode and in the stats line's `next` sums, as remind mode already did, and `replay.py --mode ideal` adds it too. On the README example (875,810 tokens, cache expired) the fresh side goes from $0.41 to $4.21 against $4.56 for staying, so that session no longer gets a hint. An expired cache no longer makes a fresh session look cheaper on its own.
+- Cache writes are counted in tokens per step, the same on both sides. Before, the measured miss share was applied to each side's own context, so a fresh session was priced as if it wrote about C/(S+H) times fewer tokens per step. The context also grows by those tokens each step on both sides now.
+- The measured miss leaves out re-writes after an idle gap (they are priced as the first step) and uses the latest 20 warm steps.
+
 ### Changed
 - `on_hint: block` is now `on_hint: strict` (strict mode), `block_on` is `strict_on` and `block_text` is `strict_text`, in the settings, plugin options, schema and docs. The old names still work.
 

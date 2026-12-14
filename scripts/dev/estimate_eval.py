@@ -48,7 +48,7 @@ def evaluate(rs, k):
     for f, C, S, chars, img, miss, ttl, model, pause in rs:
         est = k * (S_med + chars / CPT + img); errs.append(est / C - 1)
         def hint(c, S_, m):
-            stay, fresh = cc.costs(c, S_, s['handoff_tokens'], s['steps_ahead'], m, ttl, pause, cc.rates(model, s, c), cc.rates(model, s, S_ + s['handoff_tokens']))
+            stay, fresh = cc.costs(c, S_, s['handoff_tokens'], s['steps_ahead'], m, ttl, pause, cc.rates(model, s, c), cc.rates(model, s, S_ + s['handoff_tokens']), out=cc.out_rate(model, s, c))
             return c >= s['min_context_tokens'] and stay > fresh
         hr, he = hint(C, S, miss), hint(int(est), S_med, miss_med)
         if hr == he: agree += 1

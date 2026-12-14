@@ -11,8 +11,9 @@ on_hint=remind for --mode remind and on_hint=strict for --mode ideal. Call price
 --prices: JSON {"prices": {"model": [in, w5m, w1h, hit]}, "output_prices": {"model": usd}} added on top.
 
 After a hint switches the session:
-  ideal   (strict) the next call is the fresh session's first call: it writes S+H + its own new input;
-          later calls read (real read - off), off = context left behind.
+  ideal   (strict) a handoff turn runs in the old session first (c re-written if the cache expired, else read
+          warm, + H output tokens); then the next call is the fresh session's first call: it writes S+H + its
+          own new input; later calls read (real read - off), off = context left behind.
   remind  the hint turn runs in the old session at its real cost; at the next prompt a handoff turn is
           added (c read warm + H output tokens), then the fresh session starts as in ideal.
   buggy   old replay logic, for comparison: the fresh first call also keeps the real call's cache writes.
@@ -99,9 +100,9 @@ def main_run(a):
         if not isinstance(o, (int, float)): o = next((v for up, v in o if up is None or n <= up), o[-1][1])
         return o
 
-    def handoff_cost(model, c):
+    def handoff_cost(model, c, cold=False, ttl=5):
         inp, w5, w1, hit = cc.rates(model, s, c)
-        return (c * hit + H * out_price(model, c)) / 1e6
+        return (c * ((w1 if ttl >= 60 else w5) if cold else hit) + H * out_price(model, c)) / 1e6
 
     def sim_usage(u, off, first, fresh, ttl):
         v = dict(u); rd = u.get('cache_read_input_tokens') or 0
@@ -178,21 +179,28 @@ def main_run(a):
                     runs_here = not cc.would_block(s, pause > ttl)
                     hout = cc.out_rate(model, s, c) if runs_here else None
                     pr_s, pr_f = cc.rates(model, s, c), cc.rates(model, s, S + H)
-                    stay, fresh = cc.costs(c, S, H, N, miss, ttl, pause, pr_s, pr_f, s.get('price_multiplier') or 1.0, handoff_out=hout)
+                    stay, fresh = cc.costs(c, S, H, N, miss, ttl, pause, pr_s, pr_f, s.get('price_multiplier') or 1.0, handoff_out=hout,
+                                           out=cc.out_rate(model, s, c))
                     if hinted is not None and c < hinted * s['reset_ratio']: hinted = None
                     if c >= s['min_context_tokens'] and fresh < stay * (1 - (s.get('min_saving_pct') or 0) / 100) \
                             and (hinted is None or c >= hinted + s['remind_every_tokens']):
                         hinted = c
                         cw, src = cc.compact_window(model, s, {})
                         hint_text = cc.fmt_hint(s, WHERE, False, c, S, H, miss, ttl, pause, model, stay, fresh, cw, src,
-                                                payoff=cc.payoff_steps(c, S, H, miss, ttl, pause, pr_s, pr_f, handoff_out=hout), runs_here=runs_here)
+                                                payoff=cc.payoff_steps(c, S, H, miss, ttl, pause, pr_s, pr_f, handoff_out=hout,
+                                                                       out=cc.out_rate(model, s, c)), runs_here=runs_here)
                         r['switches'] += 1; switched = True
                         w = dict(sid=sid, fname=fname, model=model, seg=si, step=step + 1, c=c, S=S, miss=miss, ttl=ttl,
                                  pause_min=pause, prompt_utc=e[3], prev_utc=e[4], prev_call_utc=last_call_raw, pred_stay=stay, pred_fresh=fresh, cold=pause > ttl, hint_text=hint_text, prompt_line_uuid=e[5] if len(e) > 5 else None,
                                  left=N, real=0.0, cf=0.0, calls=[], clamped=0)
                         windows.append(w); HINTS.append(w)
                         if MODE == 'remind': pending = (c, S, model, ttl, w); hint_turn_calls = 0
-                        else:
+                        else:            # strict: the handoff is written in the old session before the fresh one starts
+                            hc = handoff_cost(model, c, pause > ttl, ttl)
+                            r['cf'] += hc; w['cf'] += hc; w['handoff_usd'] = hc
+                            w['calls'].append(['handoff', c, 0.0, round(hc, 4), 0])
+                            for w0 in windows[:-1]:
+                                if w0['left'] > 0: w0['cf'] += hc
                             off += c - (S + H); switch_next = S + H; ttl_sw = ttl; sim = []
                     continue
                 at, model, u = e[1], e[2], e[3]; step += 1; last_call_raw = e[4]; last_call_at = at

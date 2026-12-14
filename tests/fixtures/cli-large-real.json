@@ -1,10 +1,10 @@
 {
- "description": "cli-large-real, on_hint block (with remind this cold-cache session gets no hint: the re-write is paid either way)",
+ "description": "cli-large-real, on_hint block: no hint. The cache expired, and the handoff is written in this session, so the re-write is paid either way (strict and remind alike)",
  "source": "real Claude Code transcript (~271k context), redacted with scripts/dev/redact.py transcript",
  "env": {"CACHE_CLIFF_SURFACE": "cli", "CACHE_CLIFF_ON_HINT": "block"},
  "transcript": "cli-large-real.transcript.jsonl",
  "events": [
   {"event": "UserPromptSubmit", "payload": {"session_id": "fixture", "transcript_path": "{TRANSCRIPT}", "hook_event_name": "UserPromptSubmit", "prompt": {"__chars__": 200}}}
  ],
- "expect": {"hints": 1, "nudges": null, "rules": null, "contains": ["measured", "/compact"], "not_contains": ["estimated"]}
+ "expect": {"hints": 0, "nudges": null, "rules": null, "contains": [], "not_contains": ["estimated", "/compact"]}
 }

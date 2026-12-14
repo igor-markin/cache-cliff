@@ -6,10 +6,12 @@ a cache hit still costs 2.5-10% of input (pricing page), a part of the context i
 cache TTL expires (5 min or 1 h) the next step re-writes *everything* at 1.25-2x the input price.
 This hook runs on every prompt (UserPromptSubmit), reads the session transcript, and compares:
 
-  stay  = C * (first + (N-1) * step)        C = context the session re-reads now
-  fresh = (S+H) * (w + (N-1) * step)        S = context of a fresh session, H = handoff note
-  step  = (1-miss) * r + miss * w           r = cache-hit price, w = cache-write price (both / input price)
-  first = w if the cache has expired, else step
+  stay  = sum over k<N of step(C + k*D)     C = context the session re-reads now
+  fresh = handoff turn + (S+H+D) * w + sum over 0<k<N of step(S+H + k*D)
+  step(x) = x * r + D * w                   D = tokens written per warm step (new content), the same on both
+                                            sides; r = cache-hit price, w = cache-write price (both / input price)
+  first step of stay = (C+D) * w if the cache has expired; handoff turn = C * (w if expired, else r) + H output,
+  paid in the old session before the fresh one starts.
 
 When a fresh session is at least `min_saving_pct` cheaper over the next N steps, it shows one hint (to you, to
 the model, or both). Pure Python, no dependencies, no network; it blocks a prompt only with `on_hint: strict`.
@@ -256,7 +258,7 @@ DEFAULTS = {
     'money_small_below': 0.01,  # sums below this show 4 decimals instead of 2
     # --- Measured from your session's transcript; set only to override the measurement ---
     'fresh_start_tokens': 0,    # S: 0 = the context of this session's first model call
-    'miss_rate': 0,             # share of warm-step context re-written; 0 = measured (cache writes / (reads + writes))
+    'miss_rate': 0,             # tokens written per step as a share of the context now; 0 = measured (mean writes of the latest warm steps / C)
     'cache_ttl_minutes': 0,     # 0 = detected: 1h cache writes in the transcript -> 60, else 5; without a transcript 60 (subscription default)
     # --- Documented by Anthropic ---
     'compact_window': 0,        # 0 = detected from CLAUDE_CODE_AUTO_COMPACT_WINDOW, autoCompactWindow settings, or auto
@@ -616,47 +618,64 @@ def measure(calls, s):
     at, model, u = calls[-1]
     c = ctx(u)
     S = s['fresh_start_tokens'] or ctx(calls[0][2])
-    read = sum(x[2].get('cache_read_input_tokens') or 0 for x in calls[1:])
-    write = sum(x[2].get('cache_creation_input_tokens') or 0 for x in calls[1:])
-    if s['miss_rate']: miss = s['miss_rate']
-    elif len(calls) >= s['miss_rate_min_calls'] and read + write: miss = write / (read + write)
-    else: miss = None
     h1 = any(((x[2].get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0) > 0 for x in calls)
     ttl = s['cache_ttl_minutes'] or (60 if h1 else 5)   # 5 min is the documented default TTL
+    # miss = tokens written per warm step / current context. Writes on a warm step are new content (tool results,
+    # replies), so their size does not scale with the context: costs() writes the same D = miss * C on both sides.
+    # Only warm steps count: the first call and re-writes after an idle gap are priced separately (first step).
+    warm = [b for a, b in zip(calls, calls[1:]) if b[0] - a[0] <= ttl * 60] or calls[1:]
+    warm = warm[-WRITE_WINDOW:]
+    write = sum(x[2].get('cache_creation_input_tokens') or 0 for x in warm)
+    if s['miss_rate']: miss = s['miss_rate']
+    elif len(calls) >= s['miss_rate_min_calls'] and warm and c: miss = write / len(warm) / c
+    else: miss = None
     return c, S, miss, ttl, model.split('[')[0]
 
 
-def _side(c, n, miss, ttl, first_cold, price):
+WRITE_WINDOW = 20   # warm steps (the latest) that measure the tokens written per step
+
+
+def _side(c, n, d, ttl, first_cold, price):
+    """USD of n steps starting from context c, writing d new tokens per step (the context grows by d each step)."""
     inp, w5, w1, hit = price
     w = (w1 if ttl >= 60 else w5) / inp       # documented: 5m write 1.25x input, 1h write 2x input
     r = hit / inp
-    step = (1 - miss) * r + miss * w
-    return c * ((w if first_cold else step) + (n - 1) * step) * inp / 1e6
+    tokens = sum((c + k * d) * r + d * w for k in range(n))
+    if first_cold and n: tokens += (c + d) * w - (c * r + d * w)    # the first step re-writes everything
+    return tokens * inp / 1e6
 
 
-def payoff_steps(c, S, H, miss, ttl, pause_min, price, price_fresh=None, limit=100, handoff_out=None):
+def _handoff_turn(c, H, ttl, cold, price, out):
+    """USD of the turn that writes the handoff in the old session: context c read (re-written if the cache
+    expired) plus H output tokens."""
+    inp, w5, w1, hit = price
+    return (c * ((w1 if ttl >= 60 else w5) if cold else hit) + H * (out or 0)) / 1e6
+
+
+def payoff_steps(c, S, H, miss, ttl, pause_min, price, price_fresh=None, limit=100, handoff_out=None, out=None):
     """Fewest steps after which a fresh session costs less than staying: the fresh side pays its first write
     of S + H, then each step re-reads less. None if it does not pay off within `limit` steps."""
     for n in range(1, limit + 1):
-        stay, fresh = costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh, handoff_out=handoff_out)
+        stay, fresh = costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh, handoff_out=handoff_out, out=out)
         if fresh < stay: return n
     return None
 
 
-def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0, handoff_out=None):
+def costs(c, S, H, n, miss, ttl, pause_min, price, price_fresh=None, mult=1.0, handoff_out=None, out=None):
     """USD for the next n steps: staying (context c) vs a fresh session (S + H). Each side is priced at the
-    tier for its own prompt length.
+    tier for its own prompt length. Both sides write the same D = miss * c new tokens per step (see measure).
+    The fresh side always pays the turn that writes the handoff in this session, before the fresh one starts.
     handoff_out None: you start fresh before this turn (on_hint: strict, or the stats line before your next
-    prompt), so staying pays this turn's write, cold if the cache expired.
+    prompt). Staying pays this turn, cold if the cache expired; so does the handoff turn (out = output price
+    per MTok, for its H tokens).
     handoff_out = output price per MTok: this turn runs here anyway (on_hint: remind), so its cost, a cold
     re-write included, is the same on both sides and is left out. Both sides count the n steps after it, and
-    the fresh side also pays one more turn here to write the handoff: c re-read warm plus H output tokens."""
-    if handoff_out is None:
-        stay = _side(c, n, miss, ttl, pause_min > ttl, price)
-        fresh = _side(S + H, n, miss, ttl, True, price_fresh or price)
-    else:
-        stay = _side(c, n, miss, ttl, False, price)
-        fresh = _side(c, 1, miss, ttl, False, price) + H * handoff_out / 1e6 + _side(S + H, n, miss, ttl, True, price_fresh or price)
+    the handoff turn after it reads c warm."""
+    d = miss * c
+    cold = handoff_out is None and pause_min > ttl
+    stay = _side(c, n, d, ttl, cold, price)
+    fresh = _handoff_turn(c, H, ttl, cold, price, out if handoff_out is None else handoff_out) \
+        + _side(S + H, n, d, ttl, True, price_fresh or price)
     return stay * mult, fresh * mult
 
 
@@ -1446,7 +1465,7 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     runs_here = not would_block(s, pause > ttl)     # remind: this turn runs in this session whatever the hint says
     hout = out_rate(model, s, c) if runs_here else None
     stay, fresh = costs(c, S, H, s['steps_ahead'], miss, ttl, pause, rates(model, s, c), rates(model, s, S + H),
-                        s.get('price_multiplier') or 1.0, handoff_out=hout)
+                        s.get('price_multiplier') or 1.0, handoff_out=hout, out=out_rate(model, s, c))
     hinted = st.get('hinted_c')
     if hinted is not None and c < hinted * s['reset_ratio']: hinted = None      # compacted or cleared since
     go = c >= s['min_context_tokens'] and fresh < stay * (1 - (s.get('min_saving_pct') or 0) / 100) and (hinted is None or c >= hinted + s['remind_every_tokens'])
@@ -1458,7 +1477,7 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     msg = fmt_hint(s, where=where, est=est, c=c, S=S, H=H, miss=miss, ttl=ttl, pause=pause, model=model, stay=stay,
                    fresh=fresh, cw=cw, src=src, image_tokens=st.get('image_tokens', 0), unsized=st.get('unsized', 0),
                    payoff=payoff_steps(c, S, H, miss, ttl, pause, rates(model, s, c), rates(model, s, S + H),
-                                      handoff_out=hout), runs_here=runs_here)
+                                      handoff_out=hout, out=out_rate(model, s, c)), runs_here=runs_here)
     return msg, line
 
 
@@ -1614,7 +1633,7 @@ def stats_line(ev, s, st, now=None, env=os.environ, in_reply=False):
              ttl=ttl, in_reply=in_reply, agents=st.get('turn_agents') or [], files=st.get('turn_trims') or 0)
     if miss is not None:
         d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, reply_pause(ttl, in_reply), rates(model, s, c),
-                                      rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+                                      rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0, out=out_rate(model, s, c))
     return fmt_stats(s, d)
 
 def reply_pause(ttl, in_reply):
@@ -1636,7 +1655,7 @@ def estimated_stats_line(ev, s, st, now, env=os.environ, in_reply=False):
              ttl=ttl, in_reply=in_reply, agents=st.get('turn_agents') or [], files=st.get('turn_trims') or 0)
     if d['pending']: return fmt_stats(s, d)     # no model named yet (first prompt): no prices rather than wrong ones
     d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, reply_pause(ttl, in_reply),
-                                  rates(model, s, c), rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+                                  rates(model, s, c), rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0, out=out_rate(model, s, c))
     return fmt_stats(s, d)
 
 
@@ -1652,7 +1671,7 @@ def statusline(ev, s):
     d = dict(c=c, cw=cw, win=win, cache=cache_state(pause, ttl, s), have=len(calls), need=s['miss_rate_min_calls'], stay=None)
     if miss is not None:
         d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, pause, rates(model, s, c),
-                                      rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0)
+                                      rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0, out=out_rate(model, s, c))
     return fmt_status(s, d)
 
 def main():
