@@ -783,6 +783,34 @@ class StatsWithoutTranscript(unittest.TestCase):
         line = cc.stats_line({'transcript_path': ''}, dict(S, stats_style='short', time_zone='Asia/Jerusalem'), st, now=now, env={})
         self.assertRegex(line, r'^🧗 Est\. \d+K/\d+K \(\d+%\) · cache till \d\d:\d\d · 10 steps \$[\d.]+ · new \$[\d.]+$')
 
+    def test_in_reply_shows_ttl_and_cold_price(self):
+        # 14.12 Projects: made at the prompt (14:35) as "cache till 14:40", read at 14:47 with the warm price
+        now = 1797244800.0
+        st = {'chars': 400000, 'last': now, 'model': 'claude-opus-5-5'}
+        s = dict(S, stats_style='short', time_zone='Asia/Jerusalem')
+        warm = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={})
+        line = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={}, in_reply=True)
+        self.assertRegex(line, r'^🧗 Est\. \d+K/\d+K \(\d+%\) · cache 5 min, then cold · 10 steps \$[\d.]+ · new \$[\d.]+$')
+        self.assertNotIn('till', line)
+        price = lambda l: float(l.split(' steps $')[1].split(' ')[0])
+        self.assertGreater(price(line), price(warm))
+        self.assertEqual(line.rsplit('new ', 1)[1], warm.rsplit('new ', 1)[1])   # a fresh session is cold either way
+
+    def test_in_reply_keeps_warm_price_with_1h_ttl(self):
+        now = 1797244800.0
+        st = {'chars': 400000, 'last': now, 'model': 'claude-opus-5-5'}
+        s = dict(S, stats_style='short', cache_ttl_minutes=60)
+        warm = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={})
+        line = cc.stats_line({'transcript_path': ''}, s, dict(st), now=now, env={}, in_reply=True)
+        self.assertIn('cache 60 min, then cold', line)
+        self.assertEqual(line.split(' · ', 2)[2], warm.split(' · ', 2)[2])
+
+    def test_payoff_after_one_step_is_singular(self):
+        args = dict(where='project', est=False, c=283000, S=81000, H=4000, miss=0.02, ttl=5, pause=0, model='claude-opus-5-5',
+                    stay=1.0, fresh=0.5, cw=0, src='window')
+        self.assertIn('pays off after 1 step;', cc.fmt_hint(S, payoff=1, **args))
+        self.assertIn('pays off after 3 steps;', cc.fmt_hint(S, payoff=3, **args))
+
     def test_off_or_nothing_counted(self):
         ev, now = {'transcript_path': ''}, 1797244800.0
         self.assertIsNone(cc.stats_line(ev, dict(S, estimate_without_transcript=False), {'chars': 22000}, now=now, env={}))

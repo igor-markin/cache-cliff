@@ -212,7 +212,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
 | `stats_line` | `true` | after each reply: context vs window, cache expiry time, this turn's and the session's cost, next-steps sums |
 | `stats_style` | `auto` | `full`, or `short` for chat (`Est. 92K/500K (18%) · cache till 13:35 · 10 steps $0.01 · new $0.02`); `auto`: short in Claude Projects |
-| `stats_in_reply` | `auto` | `on`: at each prompt Claude also gets the stats line (as of the prompt) and ends its reply with it, for surfaces that do not show hook messages; `off`: never; `auto`: on in Claude Projects threads, where the Stop hook line is not shown (measured 2026-12-14) |
+| `stats_in_reply` | `auto` | `on`: at each prompt Claude also gets the stats line (as of the prompt) and ends its reply with it; since it is read after the reply, it shows the cache TTL instead of a clock time (`cache 5 min, then cold`) and, with a 5-minute TTL, prices the next steps as if the cache expired, for surfaces that do not show hook messages; `off`: never; `auto`: on in Claude Projects threads, where the Stop hook line is not shown (measured 2026-12-14) |
 | `stats_in_reply_text` | see [formats](docs/formats.md#stats-line) | the instruction that carries the line; `{line}` is filled in |
 | `output_prices` | `{}` | add or override output prices, `{"model-id": usd}` or tiers |
 | `output_diet` | `true` | session-start rule and big-output nudge |

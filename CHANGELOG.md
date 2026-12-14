@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- The stats line added to the reply (`stats_in_reply`, Claude Projects) showed "cache till 14:40" and the warm price, but it is made at the prompt and read after the reply, minutes later (14.12: made at 14:35, read at 14:47). It now shows the TTL ("cache 5 min, then cold", new `stats_texts` keys `short_cache_ttl` and `cache_ttl`), and with a 5-minute TTL it prices the next steps with a cold first step. The Stop hook line in the terminal still shows the clock time.
+- The hint said "pays off after 1 steps"; `hint_payoff_text` now has `{steps}` (step or steps).
+
 ## [0.2.5] — 2026-12-14
 
 ### Added

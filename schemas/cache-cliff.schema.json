@@ -285,7 +285,7 @@
     },
     "hint_payoff_text": {
       "type": "string",
-      "default": "A fresh session pays off after {n} steps; if fewer steps are left, staying here is cheaper. "
+      "default": "A fresh session pays off after {n} {steps}; if fewer steps are left, staying here is cheaper. "
     },
     "hint_cold_text": {
       "type": "string",
@@ -462,6 +462,7 @@
         "window": " · window {window}",
         "cache_warm": "cache warm until {until}",
         "cache_expired": "cache expired",
+        "cache_ttl": "cache lives {ttl} min, then re-written",
         "turn": "this turn {usd}",
         "session": "session {usd}",
         "unpriced": " (+{n} without a list price)",
@@ -473,6 +474,7 @@
         "short_estimate": "Est. ",
         "short_cache_warm": "cache till {until}",
         "short_cache_expired": "cache expired",
+        "short_cache_ttl": "cache {ttl} min, then cold",
         "short_next": "{steps} steps {stay} · new {fresh}",
         "short_pending": "cost after 1st reply",
         "short_compacted": "compacted",
@@ -511,6 +513,9 @@
         "cache_expired": {
           "type": "string"
         },
+        "cache_ttl": {
+          "type": "string"
+        },
         "turn": {
           "type": "string"
         },
@@ -542,6 +547,9 @@
           "type": "string"
         },
         "short_cache_expired": {
+          "type": "string"
+        },
+        "short_cache_ttl": {
           "type": "string"
         },
         "short_next": {
