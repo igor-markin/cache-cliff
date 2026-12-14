@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.6] — 2026-12-14
+
 ### Added
 - `project_handoff` (default `self`): in Claude Projects, when the hint fires and the task is long, Claude moves the work to a new thread by itself: handoff, a request to the project's coordinator for "<title>, part N", one line to the person, and it closes the old thread (`advice_project_self`). `advise` keeps the old advice-only text.
 
@@ -124,7 +126,8 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/igor-markin/cache-cliff/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.5
 [0.2.4]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.4
 [0.2.3]: https://github.com/igor-markin/cache-cliff/releases/tag/v0.2.3
