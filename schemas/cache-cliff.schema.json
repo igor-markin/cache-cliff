@@ -20,6 +20,10 @@
       "type": "number",
       "default": 30000
     },
+    "min_saving_pct": {
+      "type": "number",
+      "default": 20
+    },
     "reset_ratio": {
       "type": "number",
       "default": 0.5

@@ -103,6 +103,12 @@ class Projects(unittest.TestCase):
         self.assertIn('ESTIMATE', msg)
         self.assertIn('measured error: median 7.5%, p90 21%', msg)
 
+    def test_min_saving_pct(self):
+        now = time.time()
+        ev = {'transcript_path': '', 'session_id': 'p9'}
+        self.assertIsNotNone(cc.decide(ev, dict(S, min_saving_pct=0), now=now, state={'chars': 900_000, 'prev_last': now - 60}, env=self.ENV)[0])
+        self.assertIsNone(cc.decide(ev, dict(S, min_saving_pct=95), now=now, state={'chars': 900_000, 'prev_last': now - 60}, env=self.ENV)[0])
+
     def test_estimate_can_be_off(self):
         st = {'chars': 900_000}
         line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=False), state=st, env=self.ENV)[1]

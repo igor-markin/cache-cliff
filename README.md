@@ -196,6 +196,7 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `cache_ttl_minutes` | `0` | `0` = 60 if 1h cache writes are in the transcript, else 5 (Anthropic's default) |
 | `remind_every_tokens` | `50000` | hint again only after this much growth |
 | `min_context_tokens` | `30000` | stay quiet below this |
+| `min_saving_pct` | `20` | hint only when a fresh session is at least this % cheaper over the next `steps_ahead` steps; `0` = any saving |
 | `reset_ratio` | `0.5` | context below this share of the last hint means it was compacted: hint anew |
 | `on_hint` | `remind` | `remind`: show the hint, the message goes on; `block`: stop that message once, resend to continue |
 | `block_on` | `any_hint` | with `on_hint: block`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
