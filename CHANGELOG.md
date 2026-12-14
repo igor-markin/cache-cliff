@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Stats line shows `compacted HH:MM` for your first `compacted_label_turns` (default 3) messages after a compaction.
+- `PostCompact` hook: after a compaction the estimate (Claude Projects) counts the real summary text instead of starting from the generic `estimate_start_tokens` alone.
+
+### Fixed
+- The compaction point now honours `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. Claude Projects threads set it to 80, so they compact at 384K of a 500K window, not at 500K (measured with `get_session`: `effective_window` 480,000, `threshold` 384,000).
+
 ## [0.2.3] — 2026-12-14
 
 ### Fixed

@@ -99,6 +99,17 @@
           }
         ]
       }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}\"/scripts/cache_cliff.py compacted",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

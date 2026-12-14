@@ -91,6 +91,21 @@ Source: the cloud thread of the author's Claude Project, about 12:20 Israel time
 - The docs also say a session may run past 400K "in some cases". The plugin cannot see that: **not verified**.
 - Project threads "don't use the size saved to your account" (same page).
 
+**Measured in a Claude Projects thread (2026-12-14, `get_session` of the thread, `external_metadata`):**
+
+| Field | Value |
+|---|---|
+| Environment | `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80` |
+| `autocompact_state` | `effective_window` 480,000, `threshold` 384,000, `source` env |
+| `context_usage` | `max_tokens` 500,000, `used_tokens` 89,948 (after a compaction) |
+
+- 384,000 = 80% × (500,000 − 20,000). The plugin used to show the point as 500K, so it ignored the override. It now applies it (`COMPACT_OUTPUT_RESERVE` 20,000).
+- That thread compacted while its stats line read `Est. 297K/500K`. The real context then was at least 384,000, so the estimate was at least 23% low.
+- Right after the compaction the line read `Est. 101K` and `get_session` gave 89,948 real tokens, so the estimate was 12% high.
+- Two points that miss in opposite directions are too few to recalibrate `estimate_start_tokens` or `chars_per_token`. **Not verified** until more points are measured.
+- Hooks in Projects get `model` and `context_window.context_window_size` (1,000,000) in their input, but not the used tokens (payload logged 2026-12-14). Only the thread itself sees `used_tokens`, through `get_session`.
+- `PostCompact` gets `compact_summary` ([hooks](https://code.claude.com/docs/en/hooks#postcompact-input)). The plugin now restarts the estimate from that text.
+
 ## Savings replay (14.12, offline, no model calls)
 
 - **Method:** `scripts/cache_cliff.py` (this branch) was replayed over the author's 1,026 local Claude Code sessions with default settings. At each hint, the replay assumes the user moved to a fresh session.

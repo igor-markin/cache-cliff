@@ -418,6 +418,7 @@
       "type": "array",
       "default": [
         "context",
+        "compacted",
         "cache",
         "turn",
         "session",
@@ -428,6 +429,7 @@
         "type": "string",
         "enum": [
           "context",
+          "compacted",
           "cache",
           "turn",
           "session",
@@ -435,6 +437,10 @@
           "next"
         ]
       }
+    },
+    "compacted_label_turns": {
+      "type": "number",
+      "default": 3
     },
     "stats_separator": {
       "type": "string",
@@ -458,12 +464,14 @@
         "subagents": "subagents {n} ({kinds}) {usd}",
         "next": "next {steps}: {stay} here / {fresh} fresh",
         "price_pending": "cost after the first reply",
+        "compacted": "compacted at {time}",
         "short_context": "{est}{tokens}K/{compact}K ({pct})",
         "short_estimate": "Est. ",
         "short_cache_warm": "cache till {until}",
         "short_cache_expired": "cache expired",
         "short_next": "{steps} steps {stay} · new {fresh}",
         "short_pending": "cost after 1st reply",
+        "short_compacted": "compacted {time}",
         "status_context": "{tokens}",
         "status_compacts": " / {compact} until compaction ({pct})",
         "status_cache": "cache {cache}",
@@ -517,6 +525,9 @@
         "price_pending": {
           "type": "string"
         },
+        "compacted": {
+          "type": "string"
+        },
         "short_context": {
           "type": "string"
         },
@@ -533,6 +544,9 @@
           "type": "string"
         },
         "short_pending": {
+          "type": "string"
+        },
+        "short_compacted": {
           "type": "string"
         },
         "status_context": {

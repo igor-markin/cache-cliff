@@ -257,7 +257,8 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `worker_required` | `["Task", "Result"]` | result sections that may not be `none` |
 | `worker_reply_max_lines`, `worker_reply_max_chars` | `5`, `600` | clean-worker reply: `File: <path>`, then at most this summary |
 | `validate_retries` | `3` | how many times Claude is sent back to fix a file or a reply; then you are told |
-| `stats_parts` | `["context", "cache", "turn", "session", "subagents", "next"]` | which parts the stats line shows, in this order |
+| `stats_parts` | `["context", "compacted", "cache", "turn", "session", "subagents", "next"]` | which parts the stats line shows, in this order |
+| `compacted_label_turns` | `3` | after a compaction, your next this-many messages show `compacted HH:MM` in the stats line; `0` = never |
 | `stats_separator` | ` · ` | between parts of the stats and status lines |
 | `stats_texts` | see [formats](docs/formats.md#stats-line) | every piece of the stats and status lines; set only the keys you change |
 | `time_format` | `%H:%M` | cache expiry time in the stats line (`strftime`) |
