@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Documentation
+- docs/subagents.md: why clean-worker keeps WebFetch and WebSearch, the read-only residual risk where a proxy adds credentials, and how to deny hosts.
+
 ## [0.2.2] — 2026-12-14
 
 ### Added

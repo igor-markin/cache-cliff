@@ -98,3 +98,11 @@ cache-cliff does not judge difficulty itself: Claude does, by the rule. The plug
 ## 7. clean-worker rules
 
 `worker_rules_file` (empty by default) names a text file whose rules are added to the clean-worker's start context at SubagentStart, after the result-file instruction (`worker_rules_text`). A relative path is read under the project. The text is cut at `worker_rules_max_chars` (4000) with `worker_rules_cut_text`. A missing or unreadable file adds `worker_rules_missing_text` and does not stop the worker. Example: [examples/worker-rules.md](../examples/worker-rules.md).
+
+## 8. clean-worker web access
+
+WebFetch and WebSearch stay in the clean-worker's tools on purpose: research is one of the tasks it exists for, and without them it cannot read the web.
+
+- **What they can do:** read only. WebFetch makes a GET request to a URL; WebSearch runs a search. Neither can send a body, so neither can write to a service.
+- **Residual risk (not verified live):** some environments put credentials on outgoing requests for certain hosts, for example a cloud sandbox whose proxy authenticates traffic to connected services. There, a worker could READ such a host through WebFetch. It could not write to it: writes need Bash, which is off by default ([section 6](#6-clean-worker-bash)).
+- **How to close it:** deny those hosts with a Claude Code permission rule such as `WebFetch(domain:example.com)` (`*.example.com` for subdomains), see [permissions](https://code.claude.com/docs/en/permissions); or remove WebFetch and WebSearch from `agents/clean-worker.md` in your copy.

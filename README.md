@@ -178,7 +178,7 @@ Measured on 14.12 with Claude Code and Haiku 5.5, one Read per run, no MCP serve
 - [docs/how-it-works.md](docs/how-it-works.md): every formula, with its source.
 - [docs/formats.md](docs/formats.md): the exact format of every output and file, its setting, golden test and check.
 - [docs/evidence.md](docs/evidence.md): measurements and live checks, with date, model, command and cost.
-- [docs/subagents.md](docs/subagents.md): what subagents inherit on each surface, and the built-in agents, with doc quotes.
+- [docs/subagents.md](docs/subagents.md): what subagents inherit on each surface, and the built-in agents, with doc quotes; clean-worker [web access](docs/subagents.md#8-clean-worker-web-access) and why it is kept.
 
 ## Settings
 
