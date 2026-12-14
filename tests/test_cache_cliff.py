@@ -82,23 +82,26 @@ class Hook(unittest.TestCase):
 
 class Projects(unittest.TestCase):
     ENV = {'CLAUDE_CODE_ENTRYPOINT': 'remote_projects'}
-    EST = dict(S, estimate_without_transcript=True, chars_per_token=3.0, fresh_start_tokens=60_000)
+    EST = dict(S, chars_per_token=3.0, fresh_start_tokens=60_000, estimate_calibration=1.0)
 
     def test_detects_projects(self):
         self.assertEqual(cc.surface(S, self.ENV), 'project')
         self.assertEqual(cc.surface(S, {}), 'cli')
         self.assertEqual(cc.surface(dict(S, surface='project'), {}), 'project')
 
-    def test_no_estimate_by_default(self):
-        st = {'chars': 900_000}
-        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p0'}, S, state=st, env=self.ENV)
-        self.assertIsNone(msg)
-        self.assertIn('estimate off', line)
+    def test_estimate_on_by_default_with_measured_calibration(self):
+        now = time.time()
+        st = {'chars': 900_000, 'prev_last': now - 60}
+        msg, line = cc.decide({'transcript_path': '', 'session_id': 'p0'}, S, now=now, state=st, env=self.ENV)
+        self.assertIn(f'C={int(1.168 * (78071 + 900_000 / 2.2))}', line)
+        self.assertIn('miss=0.014', line)
+        self.assertIn('ESTIMATE', msg)
+        self.assertIn('measured error: median 7.5%, p90 21%', msg)
 
-    def test_estimate_needs_your_calibration(self):
+    def test_estimate_can_be_off(self):
         st = {'chars': 900_000}
-        line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=True), state=st, env=self.ENV)[1]
-        self.assertIn('needs chars_per_token and fresh_start_tokens', line)
+        line = cc.decide({'session_id': 'p1'}, dict(S, estimate_without_transcript=False), state=st, env=self.ENV)[1]
+        self.assertIn('estimate off', line)
 
     def test_estimate_is_labelled_and_says_new_thread(self):
         now = time.time()

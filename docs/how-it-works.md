@@ -144,10 +144,11 @@ trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > big_
   4. `~/.claude/cache-cliff.json`;
   5. the default.
 
-## Estimate without a transcript (off by default)
+## Estimate without a transcript (on by default)
 
 ```text
-C_est = fresh_start_tokens + counted_characters / chars_per_token + image_tokens
+C_est = estimate_calibration · ((fresh_start_tokens or estimate_start_tokens) + counted_characters / chars_per_token + image_tokens)
+miss  = miss_rate or estimate_miss_rate
 ```
 
 - `counted_characters` are the prompts, tool inputs and outputs, and replies the hooks saw.

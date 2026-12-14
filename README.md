@@ -79,7 +79,7 @@ It shows: `🧗 355,000 / 1,000,000 (36%) · cache warm, 58 of 60 min left · ne
 |---|---|---|
 | Claude Code (terminal, IDE) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
 | Claude Desktop (Code) | measured from the session transcript | handoff, then `/clear` — or `/compact` |
-| Claude Projects threads (no transcript) | not measurable, so **no break-even hint by default**. Opt in with `estimate_without_transcript`, your own `chars_per_token` and `fresh_start_tokens`: the hint is then marked ESTIMATE. The output diet works everywhere | handoff, then continue in a **new thread** — there is no `/compact` there |
+| Claude Projects threads (no transcript) | no transcript to measure, so the hint is an **ESTIMATE** from counted characters with a measured calibration (error median 7.5%, p90 21% on held-out sessions; [evidence](docs/evidence.md#estimate-without-a-transcript)). Turn it off with `estimate_without_transcript: false`. The output diet works everywhere | handoff, then continue in a **new thread** — there is no `/compact` there |
 
 The surface is detected automatically (`surface: auto`); after an automatic compaction the count restarts. In Projects the hint goes to Claude by default (`show_to: auto`), and Claude passes it on to you in its reply. Hooks run only where Claude Code runs; plain claude.ai chats without Claude Code do not run plugins.
 
@@ -99,7 +99,7 @@ Note: Claude's own words cost about the same in a file as in the chat; the savin
 
 ## Where to configure
 
-Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except blocking (`on_hint: remind`) and the no-transcript estimate (see [evidence](docs/evidence.md#estimate-without-a-transcript)).
+Run **`/cache-cliff:settings`** to see every setting, its current value and where that value comes from. Everything is on by default except blocking (`on_hint: remind`).
 
 Every setting has the same name everywhere. Precedence: `CACHE_CLIFF_*` environment variables, then plugin options, then `<project>/.claude/cache-cliff.json`, then `~/.claude/cache-cliff.json`.
 
@@ -157,7 +157,7 @@ Every number is a setting, and every default has one of three sources: **Anthrop
 | Image | `⌈w / 28⌉ × ⌈h / 28⌉` visual tokens after Anthropic's resize to the edge and token limits | `image_patch_px` (28), `image_max_edge` (2576), `image_max_visual_tokens` (4784; standard tier: 1568 / 1568) | [Vision](https://platform.claude.com/docs/en/build-with-claude/vision), [reference resize](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading) |
 | Other attachments (PDF, unreadable image header) | not guessed: counted apart and named in the hint | — | — |
 | Attachment detection | file signature (PNG, JPEG, GIF, WebP, PDF) at the start of a base64 string | — | file formats |
-| Context without a transcript | `C = S + chars / chars_per_token + image tokens`, **off by default** | `estimate_without_transcript`, `chars_per_token`, `fresh_start_tokens` | your calibration; Anthropic publishes no fixed characters-per-token ratio |
+| Context without a transcript | `C = calibration · (S + chars / chars_per_token + image tokens)`, on by default, marked ESTIMATE | `estimate_without_transcript`, `chars_per_token`, `estimate_start_tokens`, `estimate_calibration`, `estimate_miss_rate`, `fresh_start_tokens` | measured on local sessions ([evidence](docs/evidence.md#estimate-without-a-transcript)); Anthropic publishes no fixed characters-per-token ratio |
 | Hint again | after `remind_every_tokens` growth; restart if `C < reset_ratio · last hint` | `remind_every_tokens`, `reset_ratio`, `min_context_tokens` | your choice |
 | Output-diet nudge | one tool result has more than `big_tool_output_chars` text characters, then every `diet_remind_chars`; images never nudge | `big_tool_output_chars`, `diet_remind_chars` | your choice |
 
@@ -192,8 +192,9 @@ Change them in `/config` (plugin options), or put a JSON file at `~/.claude/cach
 | `block_on` | `any_hint` | with `on_hint: block`: `any_hint`, or `cache_expired` (only after idle longer than the cache TTL) |
 | `show_to` | `auto` | `user`, `model`, `both`; `auto` = `both` in Claude Code, `model` in Projects |
 | `surface` | `auto` | `cli` (`/clear`, `/compact`) or `project` (new thread only) |
-| `estimate_without_transcript` | `false` | Projects: estimate `C` from counted characters; the hint says ESTIMATE. Off: measured error median 15%, p90 28%, and it missed 14% of the hints ([evidence](docs/evidence.md#estimate-without-a-transcript)) |
-| `chars_per_token` | `0` | your calibration for the estimate (compare `log_file` with a session that has a transcript) |
+| `estimate_without_transcript` | `true` | where there is no transcript (Projects): estimate `C`, marked ESTIMATE. Measured on held-out sessions: context error median 7.5%, p90 21%; same hint decision 87.3% ([evidence](docs/evidence.md#estimate-without-a-transcript)) |
+| `estimate_start_tokens`, `estimate_calibration`, `estimate_miss_rate` | `78071`, `1.168`, `0.0142` | measured inputs of that estimate; replace with your own |
+| `chars_per_token` | `2.2` | measured on tool output ([evidence](docs/evidence.md#languages)); Hebrew is about 1.38 |
 | `trim_big_output` | `true` | Bash only: save a result above `big_tool_output_chars` to a file, Claude sees its start, end and path |
 | `output_dir` | `` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
 | `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |

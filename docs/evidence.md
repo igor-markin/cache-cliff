@@ -81,9 +81,20 @@ Covered by end-to-end tests of the real hook command. Behaviour in a live intera
 | Estimate hints when the real rule would not | 0.5% |
 | Estimate misses a real hint | 14.1% |
 
-**Decision:** off by default.
-- A wrong hint is rare (0.5%), but one in seven real hints would be missed, and the context figure is off by about 15%.
-- These sessions are Claude Code sessions. Project threads were not measured: **not verified**.
+**Calibration** (`scripts/dev/estimate_eval.py`):
+- Sessions were split in two halves by a hash of the session id.
+- On the training half (381 sessions): `S` = 78,071 (median), miss = 1.42% (median), and `estimate_calibration` = 1.168 = median of `C_real / C_est`.
+- The other half (390 sessions, 4,677 prompts) was used only for checking:
+
+| Test half | Context error, median / p90 | Signed median | Same hint decision | False hints | Missed hints |
+|---|---|---|---|---|---|
+| Uncalibrated | 15.2% / 28.7% | −14.7% | 85.4% | 0.4% | 14.2% |
+| Calibrated (×1.168) | 7.5% / 21.0% | −0.4% | 87.3% | 4.0% | 8.7% |
+
+**Decision:** on by default, calibrated, marked ESTIMATE, with the measured error in the hint.
+- Without the estimate, sessions with no transcript get no hint at all.
+- These are Claude Code sessions. Project threads were not measured: **not verified**.
+- Set your own `chars_per_token`, `estimate_start_tokens`, `estimate_calibration` and `estimate_miss_rate` to match your work.
 
 ## Languages
 

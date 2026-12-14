@@ -14,7 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `/cache-cliff:handoff` writes the handoff to `work_dir/handoff.md` using the new `handoff_prompt` setting; the hint's advice is now the settings `advice_cli` and `advice_project`.
 - docs/how-it-works.md (every formula and its source), docs/evidence.md (measurements), docs/subagents.md.
 - `/cache-cliff:settings` shows every setting, its value and its source; plugin options are also read from `pluginConfigs` in `~/.claude/settings.json`.
-- `trim_big_output` is now on by default. Everything is on by default except blocking and the no-transcript estimate, which stays off after measurement (docs/evidence.md).
+- `trim_big_output` is now on by default. Everything is on by default except blocking.
+- The no-transcript estimate (Projects) is on by default with measured inputs: `chars_per_token` 2.2, `estimate_start_tokens`, `estimate_calibration` 1.168, `estimate_miss_rate`. On held-out sessions: error median 7.5%, p90 21%; same hint decision 87.3% (docs/evidence.md).
 - `cache_cliff.py statusline`: one status line with context vs window, cache state and both sums.
 - `trim_big_output`: a Bash result above `big_tool_output_chars` is saved whole to a file; Claude sees its start, end and the path (documented `updatedToolOutput`).
 - Plugin subagent `cache-cliff:clean-worker`: does a self-contained task with no conversation history, saves the full result in `work_dir` and returns only the path and a short summary. The session-start rule mentions it.

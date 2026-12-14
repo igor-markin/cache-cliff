@@ -103,8 +103,12 @@ DEFAULTS = {
     'image_max_edge': 2576,     # high-resolution tier (Claude 4.7 and later); standard tier: 1568
     'image_max_visual_tokens': 4784,  # high-resolution tier; standard tier: 1568
     # --- Estimate where no transcript exists (Claude Projects threads). Off: nothing there is measured ---
-    'estimate_without_transcript': False,  # on: estimate C = S + counted characters / chars_per_token
-    'chars_per_token': 0.0,     # your calibration; Anthropic publishes no fixed ratio. Required for the estimate
+    # Measured 14.12 on 771 local Claude Code sessions, calibrated on half, checked on the other half (docs/evidence.md)
+    'estimate_without_transcript': True,  # C = calibration * (start + counted characters / chars_per_token + images)
+    'chars_per_token': 2.2,     # measured: tool output 2.0–2.5 (Latin, Cyrillic), Hebrew 1.38; Anthropic publishes no ratio
+    'estimate_start_tokens': 78071,  # measured median context of a session's first call
+    'estimate_calibration': 1.168,   # measured: the estimate undercounts thinking, system prompt and tool definitions
+    'estimate_miss_rate': 0.0142,    # measured median cache miss rate
 }
 
 STATE_DIR = os.path.join(os.path.expanduser('~'), '.claude', 'cache-cliff')
@@ -488,12 +492,12 @@ def decide(ev, s, now=None, state=None, env=os.environ):
             return None, f'{where} measured C={c} waiting for {s["miss_rate_min_calls"]} calls to measure miss (have {len(calls)})'
     else:   # no transcript: only with your explicit estimate settings
         if not s.get('estimate_without_transcript'): return None, f'{where} no transcript; estimate off'
-        if not (s.get('chars_per_token') and s.get('fresh_start_tokens')):
-            return None, f'{where} no transcript; estimate needs chars_per_token and fresh_start_tokens'
+        if not s.get('chars_per_token'): return None, f'{where} no transcript; estimate needs chars_per_token'
         if not st.get('chars') and not st.get('image_tokens'): return None, f'{where} no transcript, nothing counted yet'
-        S = s['fresh_start_tokens']
-        c = int(S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0))
-        miss = s['miss_rate']
+        S = s['fresh_start_tokens'] or s['estimate_start_tokens']
+        k = s.get('estimate_calibration') or 1.0
+        c = int(k * (S + st.get('chars', 0) / s['chars_per_token'] + st.get('image_tokens', 0)))
+        miss = s['miss_rate'] or s['estimate_miss_rate']
         ttl = s['cache_ttl_minutes'] or 5
         model = s['default_model']
         last, est = st.get('prev_last'), True
@@ -513,8 +517,9 @@ def decide(ev, s, now=None, state=None, env=os.environ):
     share = f', {c / cw:.1%} of the {cw:,} tokens where Claude Code compacts ({src})' if cw else ''
     warm = '' if pause > ttl else f' Cache {cache_state(pause, ttl)}.'
     if est:
-        how = (f'ESTIMATE from your settings, no transcript here: {S:,} start tokens + counted characters / '
-               f'{s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens')
+        how = (f'ESTIMATE, no transcript here: {s.get("estimate_calibration") or 1.0} × ({S:,} start tokens + counted '
+               f'characters / {s["chars_per_token"]} + {st.get("image_tokens", 0):,} image tokens); measured error: '
+               f'median 7.5%, p90 21%')
         if st.get('unsized'): how += f'; {st["unsized"]} attachment(s) of unknown size not included'
     else:
         how = f'measured from this session, cache miss {miss:.1%}'
