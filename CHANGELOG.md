@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- README hero: the best savings found in a replay of 1,031 real sessions, marked "up to" (−70% on the next 10 steps, −52% and $33 in one session); method and cases in docs/best-savings-2026-12-14.md. The subtitle no longer says "Claude Code session": the plugin also runs in Claude Desktop and Projects threads.
+
 ## [0.2.3] — 2026-12-14
 
 ### Fixed
