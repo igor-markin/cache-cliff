@@ -3,16 +3,63 @@
   "displayName": "cache-cliff",
   "version": "0.1.0",
   "description": "Know when your long Claude Code session costs more than starting fresh. Prompt-cache-aware break-even hint on every prompt.",
-  "author": { "name": "Igor Markin", "url": "https://github.com/igor-markin" },
+  "author": {
+    "name": "Igor Markin",
+    "url": "https://github.com/igor-markin"
+  },
   "homepage": "https://github.com/igor-markin/cache-cliff",
   "repository": "https://github.com/igor-markin/cache-cliff",
   "license": "Apache-2.0",
-  "keywords": ["prompt-caching", "tokens", "cost", "context", "hooks", "handoff", "compact"],
+  "keywords": [
+    "prompt-caching",
+    "tokens",
+    "cost",
+    "context",
+    "hooks",
+    "handoff",
+    "compact"
+  ],
   "userConfig": {
-    "steps_ahead": { "type": "number", "title": "Steps ahead", "description": "How many more steps you usually expect in a task (N).", "default": 10, "min": 1, "max": 200 },
-    "handoff_tokens": { "type": "number", "title": "Handoff size (tokens)", "description": "Size of the note you carry into a fresh session.", "default": 4000, "min": 0 },
-    "remind_every_tokens": { "type": "number", "title": "Remind again after (tokens)", "description": "Hint again only after the context grew this much since the last hint.", "default": 50000, "min": 1000 },
-    "min_context_tokens": { "type": "number", "title": "Quiet below (tokens)", "description": "Never hint while the context is smaller than this.", "default": 30000, "min": 0 },
-    "show_to": { "type": "string", "title": "Show the hint to", "description": "user: a line in your terminal; model: context for Claude; both.", "options": ["both", "user", "model"], "default": "both" }
-  }
+    "steps_ahead": {
+      "type": "number",
+      "title": "Steps ahead",
+      "description": "How many more steps you usually expect in a task (N).",
+      "default": 10,
+      "min": 1,
+      "max": 200
+    },
+    "handoff_tokens": {
+      "type": "number",
+      "title": "Handoff size (tokens)",
+      "description": "Size of the note you carry into a fresh session.",
+      "default": 4000,
+      "min": 0
+    },
+    "remind_every_tokens": {
+      "type": "number",
+      "title": "Remind again after (tokens)",
+      "description": "Hint again only after the context grew this much since the last hint.",
+      "default": 50000,
+      "min": 1000
+    },
+    "min_context_tokens": {
+      "type": "number",
+      "title": "Quiet below (tokens)",
+      "description": "Never hint while the context is smaller than this.",
+      "default": 30000,
+      "min": 0
+    },
+    "show_to": {
+      "type": "string",
+      "title": "Show the hint to",
+      "description": "user: a line in your terminal; model: context for Claude; both.",
+      "options": [
+        "both",
+        "user",
+        "model"
+      ],
+      "default": "both"
+    }
+  },
+  "icon": "./.claude-plugin/icon.png"
 }

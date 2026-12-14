@@ -27,7 +27,13 @@ So past a certain size, the cheapest next step is to write a short handoff and s
 
 ## Install
 
-Inside Claude Code:
+Inside Claude Code (v2.1.275+), one command:
+
+```text
+/plugin install cache-cliff --marketplace igor-markin/cache-cliff
+```
+
+Or in two steps on any version:
 
 ```text
 /plugin marketplace add igor-markin/cache-cliff

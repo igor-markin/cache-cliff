@@ -1,6 +1,10 @@
 {
   "name": "cache-cliff",
-  "owner": { "name": "Igor Markin", "url": "https://github.com/igor-markin" },
+  "description": "cache-cliff: know when your long Claude Code session costs more than starting fresh.",
+  "owner": {
+    "name": "Igor Markin",
+    "url": "https://github.com/igor-markin"
+  },
   "plugins": [
     {
       "name": "cache-cliff",
