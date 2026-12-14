@@ -648,3 +648,66 @@ class Handback(unittest.TestCase):
         self.assertIsNone(cc.check_worker_stop({'agent_id': 'h1', 'last_assistant_message': ''}, s, st))   # already checked
         self.assertIsNone(cc.check_handback(dict(ev('bad'), agent_type='Explore'), s, {}))                    # other agents untouched
 
+
+class HandoffReply(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.path = os.path.join(self.d, 'handoff-2026-12-14-1238-2d0ac79e.md')
+        with open(self.path, 'w') as f: f.write('x')
+
+    def test_live_reply_of_14_12_is_flagged(self):
+        """Haiku 5.5 live run 14.12: line 1 started with a wrong path and a correction, not the bare path."""
+        msg = f'/Users/x/cache-cliff/... no: the file is at {self.path}\n\nNext step: Ask the user which total they mean.'
+        bad = cc.check_handoff_reply(msg, S, self.path)
+        self.assertEqual(len(bad), 1)
+        self.assertIn('line 1 must be exactly', bad[0])
+
+    def test_bare_path_and_next_step_pass(self):
+        self.assertEqual(cc.check_handoff_reply(f'{self.path}\nNext step: ask.', S, self.path), [])
+        self.assertEqual(cc.check_handoff_reply(f'`{self.path}`', S, self.path), [])
+
+    def test_other_problems(self):
+        self.assertIn('empty', cc.check_handoff_reply('', S, self.path)[0])
+        self.assertIn('at most 2', cc.check_handoff_reply(f'{self.path}\na\nb', S, self.path)[0])
+        self.assertIn('does not exist', cc.check_handoff_reply('/nope/h.md', S)[0])
+
+    def test_stop_blocks_then_gives_up_and_clears(self):
+        st = {'handoff': self.path}
+        ev = {'last_assistant_message': 'Saved it.'}
+        for _ in range(S['validate_retries']):
+            out = cc.check_handoff_stop(ev, S, st)
+            self.assertEqual(out['decision'], 'block')
+            self.assertIsNone(cc.hook_output_problems('Stop', out))
+        out = cc.check_handoff_stop(ev, S, st)
+        self.assertIn('the handoff reply', out['systemMessage'])
+        self.assertNotIn('handoff', st)
+        self.assertIsNone(cc.check_handoff_stop(ev, S, st))     # no pending handoff: nothing to check
+
+    def test_handoff_prompt_records_the_path(self):
+        st = {}
+        cc.handoff_prompt(dict(S, work_dir=self.d), 'abcdef12-x', env={'HOME': self.d, 'CLAUDE_PROJECT_DIR': self.d}, state=st)
+        self.assertTrue(os.path.exists(st['handoff']))
+        self.assertTrue(st['handoff'].startswith(self.d))
+
+
+class EstimateModel(unittest.TestCase):
+    def ev(self, **kw): return dict({'session_id': 's', 'transcript_path': ''}, **kw)
+
+    def test_no_transcript_uses_remembered_model_not_default(self):
+        """Live run 14.12: a resumed Haiku session's first prompt was logged as model=claude-opus-5-5 (default_model)."""
+        st = {'chars': 10366, 'model': 'claude-haiku-5-5'}
+        _, line = cc.decide(self.ev(), dict(S, min_context_tokens=10**9), state=st)
+        self.assertIn('model=claude-haiku-5-5', line)
+
+    def test_unknown_model_is_labelled_unknown(self):
+        st = {'chars': 10366}
+        _, line = cc.decide(self.ev(), dict(S, min_context_tokens=10**9), state=st)
+        self.assertIn('model=unknown', line)
+        self.assertNotIn(S['default_model'], line)
+
+    def test_model_is_remembered_from_payloads(self):
+        st = {}
+        cc.remember_model({'model': 'claude-haiku-5-5[1m]'}, st)
+        self.assertEqual(st['model'], 'claude-haiku-5-5')
+        cc.remember_model({}, st)
+        self.assertEqual(st['model'], 'claude-haiku-5-5')

@@ -132,7 +132,7 @@
     },
     "handoff_prompt": {
       "type": "string",
-      "default": "Write a handoff so a fresh session can continue this task without this conversation. Keep it under {handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, commands and links; Decisions and constraints; Open questions. Facts only, no history. cache-cliff created {handoff_file} with the required frontmatter and headers: fill it in with the Edit tool, keep every header exactly and in order, replace every \"<fill in\" placeholder, write \"none\" where there is nothing. cache-cliff checks the file after each edit and tells you what to fix{latest}. Reply with only the file path and the Next step line."
+      "default": "Write a handoff so a fresh session can continue this task without this conversation. Keep it under {handoff_tokens} tokens (setting handoff_tokens). Sections: Goal; Done; Left, in order; Key files, commands and links; Decisions and constraints; Open questions. Facts only, no history. cache-cliff created {handoff_file} with the required frontmatter and headers: fill it in with the Edit tool, keep every header exactly and in order, replace every \"<fill in\" placeholder, write \"none\" where there is nothing. cache-cliff checks the file after each edit and tells you what to fix{latest}. Then reply with exactly two lines and nothing else: line 1 is the bare path {handoff_file} (no other words, no backticks), line 2 is the Next step line. cache-cliff checks the reply."
     },
     "handoff_template": {
       "type": "string",
@@ -232,6 +232,10 @@
     "invalid_reply_text": {
       "type": "string",
       "default": "cache-cliff: your reply does not match the clean-worker format. Fix: {problems}"
+    },
+    "invalid_handoff_reply_text": {
+      "type": "string",
+      "default": "cache-cliff: your reply does not match the handoff format. Fix: {problems}"
     },
     "gave_up_text": {
       "type": "string",
