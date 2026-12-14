@@ -156,3 +156,12 @@ Limits of the method:
 - The samples come from one person's sessions.
 
 Use these ratios to set the character thresholds per language. For example, `long_output_chars: 3000` is about 1,300 tokens of Russian and about 2,200 tokens of Hebrew.
+
+## Hero image (2026-12-14)
+
+`assets/hero.webp` plots `assets/hero-data-7c06cf89.csv`: steps 155–194 of one real session (Claude Opus 5.5, 2026-10-12), cost per step at Anthropic list prices.
+
+- `real_cost_usd` is measured from the transcript. Step 185 cost $2.2992 vs $0.1743 for step 184: the session was idle for 137 minutes, the 60-minute cache expired, and the whole context was written to the cache again.
+- `fresh_estimate_usd` is a replay estimate of the same steps in a fresh session after a handoff; no such session existed. Its step 185 value is overstated and is not plotted.
+- The terminal text is the hint the current code prints for this session (replay, not shown live), quoted verbatim and shortened with "…".
+- The background picture was generated with Google Gemini; all text and the chart are drawn from the data above.
