@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Stats line: the `agents` and `files` parts count the whole session, not only the current turn, so they stay on the line until the session ends; this turn's share shows as `(+N)` (`turn_count`, `short_turn_count`; `{turn}` in `agents` and `files`). Before, an Agent run or a trimmed output showed only in the turn it happened and was gone from the next turn's line.
+- A clean-worker Agent call that names no model counts under `worker_model_default` (sonnet by default) instead of `agent`.
+
 ## [0.2.10] — 2026-12-15
 
 ### Changed
