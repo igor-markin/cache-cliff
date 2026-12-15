@@ -112,8 +112,9 @@ One line after each reply, shown only to you (`systemMessage` of the Stop hook).
 | `turn`, `session`, `unpriced` | `this turn {usd}`, `session {usd}`, ` (+{n} without a list price)` |
 | `subagents` | `subagents {n} ({kinds}) {usd}`, where kinds are `2 cache-cliff:clean-worker, 1 Explore` (most first) |
 | `next` | `next {steps}: {stay} here / {fresh} fresh` |
-| `agents`, `short_agents` | `agents this turn: {models}`, `{models}`: the Agent calls of this turn by model (`1 haiku, 1 sonnet`; `agent` when the call named no model); left out when there were none. Counted from the Agent tool's input at PostToolUse, so it works without a transcript |
-| `files`, `short_files` | `{n} tool outputs saved to a file this turn`, `{n} {files}` (`1 file`, `2 files`): tool outputs that went to a file this turn: Bash outputs cut by `trim_big_output`, and outputs Claude Code saved to a file itself (`persistedOutputPath`); left out when there were none |
+| `agents`, `short_agents` | `agents this session: {models}{turn}`, `{models}{turn}`: the Agent calls of this session by model (`1 haiku, 2 sonnet`; a clean-worker call that named no model counts as `worker_model_default`; `agent` for other calls that named none), shown until the session ends; left out while there are none. Counted from the Agent tool's input at PostToolUse and kept in the session's state file, so it works without a transcript |
+| `files`, `short_files` | `{n} tool outputs saved to a file this session{turn}`, `{n} {files}{turn}` (`1 file`, `3 files (+1)`): tool outputs of this session that went to a file: Bash outputs cut by `trim_big_output`, and outputs Claude Code saved to a file itself (`persistedOutputPath`); shown until the session ends, left out while there are none |
+| `turn_count`, `short_turn_count` | ` (+{n} this turn)`, ` (+{n})`: the `{turn}` of `agents` and `files`, how many of them this turn added; empty when it added none |
 
 Example:
 

@@ -236,8 +236,9 @@ DEFAULTS = {
         'session': 'session {usd}',
         'unpriced': ' (+{n} without a list price)',
         'subagents': 'subagents {n} ({kinds}) {usd}',
-        'agents': 'agents this turn: {models}',    # Agent calls of this turn by model, e.g. "1 haiku, 1 sonnet"
-        'files': '{n} tool outputs saved to a file this turn',   # cut by trim_big_output or saved by Claude Code
+        'agents': 'agents this session: {models}{turn}',   # Agent calls of the session by model, e.g. "1 haiku, 2 sonnet"
+        'files': '{n} tool outputs saved to a file this session{turn}',   # cut by trim_big_output or saved by Claude Code
+        'turn_count': ' (+{n} this turn)',  # {turn} in agents / files when this turn added some
         'next': 'next {steps}: {stay} here / {fresh} fresh',
         'price_pending': 'cost after the first reply',
         'compacted': 'compacted',          # {time} = when, if you want it
@@ -247,8 +248,9 @@ DEFAULTS = {
         'short_cache_expired': 'cache expired',
         'short_cache_ttl': 'cache {ttl} min, then cold',
         'short_cache_from': 'cache ≥ {until}',
-        'short_agents': '{models}',
-        'short_files': '{n} {files}',      # {files} = file or files
+        'short_agents': '{models}{turn}',
+        'short_files': '{n} {files}{turn}',   # {files} = file or files
+        'short_turn_count': ' (+{n})',
         'short_next': '{steps} steps {stay} · new {fresh}',
         'short_pending': 'cost after 1st reply',
         'short_compacted': 'compacted',
@@ -1417,12 +1419,15 @@ def fmt_stats(s, d):
     if d['runs']:
         what = ', '.join(f'{n} {k}' for k, n in d['kinds'])
         parts['subagents'] = piece(s, 'subagents', n=d['runs'], kinds=what, usd=fmt_money(d['runs_usd'], s))
-    if d.get('agents'):
-        n = {}
-        for m in d['agents']: n[m] = n.get(m, 0) + 1
+    more = lambda k: piece(s, sh + 'turn_count', n=k) if k else ''
+    n = d.get('agents') or {}
+    if isinstance(n, list): n = agent_counts(n)
+    if n:
         rank = MODEL_RANK + ['agent']
-        parts['agents'] = piece(s, sh + 'agents', models=', '.join(f'{k} {m}' for m, k in sorted(n.items(), key=lambda x: rank.index(x[0]) if x[0] in rank else len(rank))))
-    if d.get('files'): parts['files'] = piece(s, sh + 'files', n=d['files'], files='file' if d['files'] == 1 else 'files')
+        parts['agents'] = piece(s, sh + 'agents', turn=more(d.get('agents_turn')),
+                                models=', '.join(f'{k} {m}' for m, k in sorted(n.items(), key=lambda x: rank.index(x[0]) if x[0] in rank else len(rank))))
+    if d.get('files'): parts['files'] = piece(s, sh + 'files', n=d['files'], files='file' if d['files'] == 1 else 'files',
+                                              turn=more(d.get('files_turn')))
     if d.get('pending'): parts['next'] = piece(s, 'short_pending' if sh else 'price_pending')
     elif d.get('stay') is not None:
         parts['next'] = piece(s, sh + 'next', steps=s['steps_ahead'], stay=fmt_money(d['stay'], s), fresh=fmt_money(d['fresh'], s))
@@ -1430,6 +1435,34 @@ def fmt_stats(s, d):
     sep = s.get('stats_separator') if s.get('stats_separator') is not None else DEFAULTS['stats_separator']
     out = [parts[k] for k in order if parts.get(k)]
     return checked(s, 'stats line', piece(s, 'prefix') + sep.join(out), 'stats_texts', one_line=True) if out else None
+
+
+def agent_counts(models):
+    """{'sonnet': 2, 'haiku': 1} from a list of model families."""
+    n = {}
+    for m in models: n[m] = n.get(m, 0) + 1
+    return n
+
+
+def session_counts(st):
+    """stats-line fields for the session's Agent calls by model and tool outputs saved to a file, with this turn's
+    share: shown until the session ends, not only in the turn they happened (Projects, 15.12: a sonnet run and a trim
+    vanished from the next turn's line)."""
+    return dict(agents=st.get('session_agents') or {}, agents_turn=len(st.get('turn_agents') or []),
+                files=st.get('session_files') or 0, files_turn=st.get('turn_trims') or 0)
+
+
+def count_file(st):
+    """One tool output that went to a file: this turn's and the session's counters."""
+    st['turn_trims'] = (st.get('turn_trims') or 0) + 1
+    st['session_files'] = (st.get('session_files') or 0) + 1
+
+
+def count_agent(st, fam):
+    """One Agent call by model family: this turn's list and the session's counts."""
+    st.setdefault('turn_agents', []).append(fam)
+    n = st.setdefault('session_agents', {})
+    n[fam] = n.get(fam, 0) + 1
 
 
 def fmt_status(s, d):
@@ -1773,7 +1806,7 @@ def stats_line(ev, s, st, now=None, env=os.environ, in_reply=False):
              kinds=sorted(kinds.items(), key=lambda x: -x[1]), runs_usd=sum(r[1] for r in runs if r[1] is not None),
              until=clock(s, (last or now) + ttl * 60),
              warm=(now - (last or now)) / 60 <= ttl, stay=None, fresh=None, compacted=compacted_label(s, st),
-             ttl=ttl, in_reply=in_reply, agents=st.get('turn_agents') or [], files=st.get('turn_trims') or 0)
+             ttl=ttl, in_reply=in_reply, **session_counts(st))
     if miss is not None:
         d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, reply_pause(ttl, in_reply), rates(model, s, c),
                                       rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0, out=out_rate(model, s, c))
@@ -1795,7 +1828,7 @@ def estimated_stats_line(ev, s, st, now, env=os.environ, in_reply=False):
     d = dict(c=c, cw=cw, src=src, win=window(model, s), turn=None, total=None, unpriced=0, runs=0, kinds=[], runs_usd=0,
              until=clock(s, last + ttl * 60),
              warm=(now - last) / 60 <= ttl, est=True, pending=model == 'unknown', compacted=compacted_label(s, st),
-             ttl=ttl, in_reply=in_reply, agents=st.get('turn_agents') or [], files=st.get('turn_trims') or 0)
+             ttl=ttl, in_reply=in_reply, **session_counts(st))
     if d['pending']: return fmt_stats(s, d)     # no model named yet (first prompt): no prices rather than wrong ones
     d['stay'], d['fresh'] = costs(c, S, s['handoff_tokens'], s['steps_ahead'], miss, ttl, reply_pause(ttl, in_reply),
                                   rates(model, s, c), rates(model, s, S + s['handoff_tokens']), s.get('price_multiplier') or 1.0, out=out_rate(model, s, c))
@@ -1917,13 +1950,14 @@ def main():
             trimmed = trim_output(ev, st, s, sid)
             if trimmed is not None:                 # Claude sees the shortened output; count what it sees
                 ev = dict(ev, tool_response=trimmed)
-                st['turn_trims'] = (st.get('turn_trims') or 0) + 1
+                count_file(st)
             elif isinstance(ev.get('tool_response'), dict) and ev['tool_response'].get('persistedOutputPath'):
-                st['turn_trims'] = (st.get('turn_trims') or 0) + 1   # Claude Code saved this one to a file itself
+                count_file(st)                      # Claude Code saved this one to a file itself
             agent = ev.get('tool_name') in ('Agent', 'Task')
             if agent:                               # the model the call ran with (after the clean-worker range check)
                 ti = ev.get('tool_input') if isinstance(ev.get('tool_input'), dict) else {}
-                st.setdefault('turn_agents', []).append(model_family(ti.get('model')) or 'agent')
+                fam = model_family(ti.get('model')) or model_family(worker_model(ev, s)[2]) or 'agent'   # clean-worker: its default
+                count_agent(st, fam)
             update = ''
             if st.get('reply_line') and (agent or trimmed is not None or (isinstance(ev.get('tool_response'), dict) and ev['tool_response'].get('persistedOutputPath'))):
                 sl = stats_line(ev, s, st, now, in_reply=True)

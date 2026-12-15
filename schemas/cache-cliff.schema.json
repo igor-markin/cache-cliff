@@ -536,8 +536,9 @@
         "session": "session {usd}",
         "unpriced": " (+{n} without a list price)",
         "subagents": "subagents {n} ({kinds}) {usd}",
-        "agents": "agents this turn: {models}",
-        "files": "{n} tool outputs saved to a file this turn",
+        "agents": "agents this session: {models}{turn}",
+        "files": "{n} tool outputs saved to a file this session{turn}",
+        "turn_count": " (+{n} this turn)",
         "next": "next {steps}: {stay} here / {fresh} fresh",
         "price_pending": "cost after the first reply",
         "compacted": "compacted",
@@ -547,8 +548,9 @@
         "short_cache_expired": "cache expired",
         "short_cache_ttl": "cache {ttl} min, then cold",
         "short_cache_from": "cache ≥ {until}",
-        "short_agents": "{models}",
-        "short_files": "{n} {files}",
+        "short_agents": "{models}{turn}",
+        "short_files": "{n} {files}{turn}",
+        "short_turn_count": " (+{n})",
         "short_next": "{steps} steps {stay} · new {fresh}",
         "short_pending": "cost after 1st reply",
         "short_compacted": "compacted",
@@ -611,6 +613,9 @@
         "files": {
           "type": "string"
         },
+        "turn_count": {
+          "type": "string"
+        },
         "next": {
           "type": "string"
         },
@@ -642,6 +647,9 @@
           "type": "string"
         },
         "short_files": {
+          "type": "string"
+        },
+        "short_turn_count": {
           "type": "string"
         },
         "short_next": {

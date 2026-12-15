@@ -948,6 +948,40 @@ class StatsInReply(unittest.TestCase):
         self.assertEqual(cc.fmt_stats(s, dict(d, agents=[], files=1)),
                          '🧗 Est. 136K/384K (35%) · cache ≥ 16:30 · 10 steps $0.42 · new $0.89 · 1 file')
 
+    def test_session_counts_with_this_turns_share(self):
+        d = dict(c=136_000, cw=384_000, src='auto', win=500_000, turn=None, total=None, unpriced=0, runs=0, kinds=[],
+                 runs_usd=0, until='16:30', warm=True, est=True, compacted=None, ttl=60, in_reply=True, stay=0.42,
+                 fresh=0.89, agents={'sonnet': 2, 'haiku': 1}, agents_turn=1, files=3, files_turn=0)
+        self.assertTrue(cc.fmt_stats(dict(S, stats_style='short'), d).endswith(' · 1 haiku, 2 sonnet (+1) · 3 files'))
+        self.assertTrue(cc.fmt_stats(dict(S, stats_style='full'), d).endswith(
+            ' · agents this session: 1 haiku, 2 sonnet (+1 this turn) · 3 tool outputs saved to a file this session'))
+        old = dict(S, stats_style='short', stats_texts={'short_agents': '{models}'})     # a custom text without {turn}
+        self.assertIn(' · 1 haiku, 2 sonnet · ', cc.fmt_stats(old, d))
+
+    """Projects, 15.12: a sonnet run and a trimmed output showed only in the PostToolUse update and were gone from
+    the next turn's line. The counts are per session now, kept in the state file across turns."""
+    def test_counts_survive_the_next_prompt(self):
+        import subprocess, tempfile
+        d = tempfile.mkdtemp()
+        e = {k: v for k, v in os.environ.items() if not k.startswith(('CACHE_CLIFF_', 'CLAUDE_PLUGIN_OPTION_', 'CLAUDE_CODE_'))}
+        e.update(HOME=d, CLAUDE_CODE_ENTRYPOINT='remote_projects')
+        def hook(mode, **ev):
+            r = subprocess.run([sys.executable, cc.__file__, mode], capture_output=True, text=True, env=e, cwd=d,
+                               input=json.dumps(dict(ev, session_id='cnt', transcript_path='', model='claude-opus-5-5')))
+            return r.stdout
+        hook('prompt', hook_event_name='UserPromptSubmit', prompt='x' * 30000)
+        hook('tool', hook_event_name='PostToolUse', tool_name='Agent',
+             tool_input={'subagent_type': 'cache-cliff:clean-worker', 'prompt': 'p'}, tool_response='done')   # default: sonnet
+        hook('tool', hook_event_name='PostToolUse', tool_name='Agent', tool_input={'model': 'haiku', 'prompt': 'p'}, tool_response='ok')
+        hook('tool', hook_event_name='PostToolUse', tool_name='Bash', tool_input={'command': 'make build'},
+             tool_response={'stdout': 'line\n' * 20_000, 'stderr': ''})
+        with open(os.path.join(d, '.claude', 'cache-cliff', 'cnt.json')) as f: st = json.load(f)
+        self.assertEqual((st['session_agents'], st['session_files']), ({'sonnet': 1, 'haiku': 1}, 1))
+        out = json.loads(hook('prompt', hook_event_name='UserPromptSubmit', prompt='next'))
+        line = out['hookSpecificOutput']['additionalContext']
+        self.assertIn(' · 1 haiku, 1 sonnet · 1 file', line)       # still there, without a "+N" for this turn
+        self.assertNotIn('(+', line)
+
     """Projects does not show the Stop hook's systemMessage (measured 2026-12-14): Claude gets the line at each prompt."""
     def run_prompt(self, env, settings=None):
         import subprocess, tempfile
