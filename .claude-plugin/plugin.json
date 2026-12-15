@@ -129,8 +129,27 @@
     "trim_big_output": {
       "type": "boolean",
       "title": "Save big Bash output to a file",
-      "description": "On (default): a Bash result above big_tool_output_chars is saved whole to a file; Claude sees its start, its end and the file path.",
+      "description": "On (default): a Bash result above trim_min_chars (4,000 by default) is saved whole to a file; Claude sees its start, its end, error-like lines from the middle and the file path.",
       "default": true
+    },
+    "trim_min_chars": {
+      "type": "number",
+      "title": "Trim Bash output above (characters)",
+      "description": "A Bash result (stdout + stderr) longer than this is trimmed when trim_big_output is on. 0: big_tool_output_chars.",
+      "default": 4000,
+      "min": 0
+    },
+    "ledger": {
+      "type": "boolean",
+      "title": "Ledger for /cache-cliff:gain",
+      "description": "On (default): each trim and each text cache-cliff gives the model is recorded (time, session id, transcript path, kind, character count) in <state_dir>/ledger.sqlite; /cache-cliff:gain sums it up.",
+      "default": true
+    },
+    "local_currency": {
+      "type": "string",
+      "title": "Currency for /cache-cliff:gain",
+      "description": "Also show the net sum of /cache-cliff:gain in this currency, e.g. ₪. Needs local_per_usd in a settings file. Empty: dollars only.",
+      "default": ""
     },
     "work_dir": {
       "type": "string",
@@ -215,7 +234,7 @@
     "output_dir": {
       "type": "string",
       "title": "Folder for saved Bash output",
-      "description": "Where trim_big_output saves whole Bash results. Empty: ~/.claude/cache-cliff/out.",
+      "description": "Where trim_big_output saves whole Bash results. Empty: <state_dir>/out (by default ~/.claude/cache-cliff/out).",
       "default": ""
     },
     "trim_keep_chars": {

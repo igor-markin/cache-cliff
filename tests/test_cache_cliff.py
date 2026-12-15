@@ -32,6 +32,19 @@ S = dict(cc.DEFAULTS)
 CLEAN = {'HOME': tempfile.mkdtemp(), 'CLAUDE_PROJECT_DIR': tempfile.mkdtemp()}   # no real settings files
 
 
+class Cast(unittest.TestCase):
+    def test_numbers_keep_their_fraction(self):
+        # an int default (local_per_usd: 0) must not cut "3.32" to 3
+        self.assertEqual(cc._cast(0, '3.32'), 3.32)
+        self.assertEqual(cc._cast(0, '0.005'), 0.005)
+        self.assertEqual(cc._cast(0.0, '2'), 2.0)
+
+    def test_whole_numbers_stay_int(self):
+        self.assertEqual(cc._cast(10, '12'), 12)
+        self.assertIsInstance(cc._cast(10, '12'), int)
+        self.assertIsInstance(cc._cast(10, '12.0'), int)
+
+
 class Formula(unittest.TestCase):
     P = cc.PRICES['claude-opus-5-5'][0][1]
 

@@ -88,7 +88,7 @@ Added to Claude's context at session start. It is `diet_rule` (fields `{long}`, 
 One line after each reply, shown only to you (`systemMessage` of the Stop hook). Without a transcript (claude.ai project threads) it is built from the hint's estimate, starts with the `estimate` piece (`ESTIMATE (no transcript) `) and has no `turn` or `session` part; off with `estimate_without_transcript: false`. Projects does not render it (measured 2026-12-14: the Stop hook ran and its line was not shown), so there `stats_in_reply` (`auto`) hands Claude the same line at each prompt inside `stats_in_reply_text` (`cache-cliff: add this line, verbatim, on a line of its own, once per turn: at the end of your last message to the person in this turn only, not in earlier ones; after it leave an empty line and then a line with --- (a horizontal rule). Put it in a plain text message (post_message in Projects), never in the text of a widget, card or question block: that text is only a preview and the person does not see it (setting stats_in_reply): {line}`. A widget's text is only its preview: on 2026-12-14 a thread ended its turns with a question block and the person never saw the line. The rule separates turns in the chat.), one line, and Claude ends its reply with it. That line is as of the prompt.
 
 ```text
-{prefix}{context}{sep}{compacted}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}
+{prefix}{context}{sep}{compacted}{sep}{cache}{sep}{turn}{sep}{session}{sep}{subagents}{sep}{next}{sep}{agents}{sep}{files}
 ```
 
 - The parts and their order come from `stats_parts`; a part with no data is left out.

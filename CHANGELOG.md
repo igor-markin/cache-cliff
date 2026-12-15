@@ -9,6 +9,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Bash trimming keeps up to 40 error-like lines from the cut middle, with their line numbers (`trim_signal_lines`, `trim_signal_pattern`), and collapses runs of lines that differ only in digits (`trim_collapse_min`). Offline replay on 1,093 sessions: head + tail alone kept 20% of error-like lines of cut outputs, the new trim 85%.
 - Trimming starts above `trim_min_chars` (4,000) instead of `big_tool_output_chars` (10,000); the nudge threshold is unchanged. Commands whose last part reads a file on purpose (`trim_skip_commands`: cat, sed, head, tail, …) are never trimmed.
 
+### Fixed
+- `CACHE_CLIFF_LOCAL_PER_USD=3.32` became 3 and `CACHE_CLIFF_MISS_RATE=0.005` became 0: a number from an environment variable or plugin option was cut to an integer when the default is an integer. It now keeps its fraction unless it is a whole number.
+
+### Documentation
+- README: the `docs/evidence.md#bash-trim` link now leads to a section (the trim replay on 1,093 sessions: 20% against 85% of error-like lines kept); `stats_parts` lists all 9 parts; `output_dir`, `trim_skip_commands` (`sed`, any flags) and the nudge (a trimmed Bash result gets none) are described as the code works; the formulas use the 0.2.9 model.
+- SECURITY.md lists `<state_dir>/ledger.sqlite` (setting `ledger`) and the clean-worker effort and network-command denials. `plugin.json`: the trim description names `trim_min_chars`; new options `trim_min_chars`, `ledger`, `local_currency`.
+- how-it-works: `/cache-cliff:gain`, the ledger and the smart trim; `idle` is measured from the last model call.
+
 ### Added
 - `scripts/dev/trim_replay.py`: offline replay of the shipped trim over transcripts.
 - `/cache-cliff:gain [days]`: what trimming saved, what cache-cliff's own texts cost, and the net sum ("cache-cliff paid off by $X"), optionally also in `local_currency` at `local_per_usd`. Each trim and each text the model reads is one row in `<state_dir>/ledger.sqlite` (stdlib `sqlite3`, about 0.5 ms a row; setting `ledger`); dollars are weighted by the later model calls in the transcript when the report runs.
