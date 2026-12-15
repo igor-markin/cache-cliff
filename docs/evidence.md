@@ -24,6 +24,24 @@ The setting uses PostToolUse `updatedToolOutput`, which "Replaces the tool's out
 | 2026-12-14 | `seq 1 20000` (106 KB) | Claude Code had already saved the output itself (`persistedOutputPath`). The hook received only 30,000 characters, so its own copy was incomplete. Fixed: such results are now left alone. Per [output limits](https://code.claude.com/docs/en/tools-reference#output-limits), past ~30,000 characters Claude gets "the path of a file saved to the session directory… plus a preview of up to 2,000 characters" | $0.0141 (with the clean-worker check) |
 | 2026-12-14 | `seq 1 4000` (18,892 characters) | Claude saw the head, the tail and `[cache-cliff: 15,892 of 18,892 characters omitted. Full output: …]`. The saved file was complete | $0.0057 |
 
+## Bash trim
+
+**Question:** does cutting a long Bash result to its head and tail lose the error lines that matter, and does keeping error-like lines from the middle fix that?
+
+**Method** (offline, free; `scripts/dev/trim_replay.py`, reads transcripts only):
+- For every main-chain Bash result in 1,093 local Claude Code sessions it ran `trim_output`, the shipped code, and the 0.2.9 rule (the first and last `long_output_chars / 2` characters above `big_tool_output_chars`, no skip list).
+- Quality proxy: the lines of the original that match `trim_signal_pattern`, and the share of them still visible after the cut.
+- Cost weight of a result: its tokens × (5-minute write + cache read × the later main-chain calls in the same segment, up to the next compaction), at the list prices of the segment's model.
+
+| Rule | Error-like lines of cut outputs still visible |
+|---|---|
+| Head and tail only (0.2.9) | 20% |
+| Head, tail and up to `trim_signal_lines` (40) error-like lines from the middle, similar-line runs collapsed | 85% |
+
+- Trimming now starts above `trim_min_chars` (4,000) instead of `big_tool_output_chars` (10,000).
+- **Not verified:** the cost saved is not given here; `/cache-cliff:gain` computes it from your own sessions.
+- Repeated tool output and re-reads of saved output were measured separately with `scripts/dev/memory_replay.py` (1,095 sessions, $5,424 of calls): replacing a repeated result with "same as output #N" would have saved $3.16 ($0.30 of it Bash), and the model went back to a saved trimmed output 3 times. So neither output dedup nor an index over saved output was added.
+
 ## clean-worker agent (2026-12-14)
 
 - **Task:** "Write the integers from 1 to 50…".

@@ -27,7 +27,7 @@ command output go to a file, the chat gets a summary and the path; after a tool 
 
 Modes (argv[1]): prompt (default, UserPromptSubmit), tool (PostToolUse), stop (Stop), start (SessionStart),
 compacted (PostCompact), worker-start (SubagentStart), worker-stop (SubagentStop), agent, worker-bash and handback
-(PreToolUse), statusline, settings, schema, handoff-prompt; reset is an alias of start kept for old hook files.
+(PreToolUse), statusline, settings, gain, schema, handoff-prompt; reset is an alias of start kept for old hook files.
 """
 import bisect, datetime, glob, json, os, re, shlex, sqlite3, sys, time
 
@@ -91,8 +91,8 @@ DEFAULTS = {
     'search_tool': 'the Grep tool (ripgrep) or rg',  # what the rule recommends for reading only the needed lines
     'echo_tools': ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'],  # their hook output echoes the file; Claude sees a short confirmation, so it is not counted or nudged
     'diet_ignore_tools': [],    # tool names never nudged, e.g. ["Read"]
-    'trim_big_output': True,    # Bash only: a result above big_tool_output_chars goes to a file; Claude sees
-                                # its first and last long_output_chars/2 characters and the file path
+    'trim_big_output': True,    # Bash only: a result above trim_min_chars goes to a file; Claude sees its first and
+                                # last long_output_chars/2 characters, error-like middle lines and the file path
     'output_dir': '',           # where trimmed output is saved; '' = <state_dir>/out
     'work_dir': '.claude/cache-cliff/work',  # where the clean-worker agent saves results; relative = under the project
     'stats_line': True,         # after each reply: one line with context, cache, this turn's and the session's cost
@@ -460,7 +460,9 @@ PLUGIN_ID = 'cache-cliff@cache-cliff'
 
 def _cast(v, e):
     if isinstance(v, bool): return e if isinstance(e, bool) else str(e).strip().lower() in ('1', 'true', 'yes', 'on')
-    if isinstance(v, (int, float)) and not isinstance(v, bool): return type(v)(float(e))
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        f = float(e)
+        return int(f) if isinstance(v, int) and f.is_integer() else f
     if isinstance(v, list): return e if isinstance(e, list) else [x.strip() for x in str(e).split(',') if x.strip()]
     return e
 

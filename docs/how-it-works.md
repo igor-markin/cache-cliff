@@ -15,8 +15,8 @@ The plugin uses eight hook events (`hooks/hooks.json`):
 |---|---|
 | `SessionStart` | Adds the output-diet rule to Claude's context; restarts the count after compact or clear |
 | `UserPromptSubmit` | Break-even hint (never blocks the prompt); in Projects, the stats line for the reply (`stats_in_reply`) |
-| `PostToolUse` | Counts output; nudges after big output; trims big Bash output (`trim_big_output`); checks handoff and clean-worker files after each write |
-| `Stop` | Prints the stats line (`stats_line`); checks the `/cache-cliff:handoff` reply |
+| `PostToolUse` | Counts output; nudges after big output; trims big Bash output (`trim_big_output`); counts Agent calls for the stats line; checks handoff and clean-worker files after each write |
+| `Stop` | Prints the stats line (`stats_line`); checks the `/cache-cliff:handoff` reply (`decision: block` sends Claude back to fix it) |
 | `PostCompact` | Restarts the estimate from the compaction summary (`compact_summary`) |
 | `SubagentStart` (`cache-cliff:clean-worker`) | Creates the clean-worker result file and tells the agent its path |
 | `SubagentStop` (`cache-cliff:clean-worker`) | Checks the clean-worker reply |
@@ -36,7 +36,7 @@ A transcript entry is one line of `~/.claude/projects/<project>/<session>.jsonl`
 | `miss` | `mean cache writes per warm step ÷ C`: the share of today's context written per step. Warm steps are calls 2…n that came within `ttl` of the previous call, the latest 20 of them; re-writes after an idle gap are left out (they are priced as the first step). No hint before `miss_rate_min_calls` calls. Override with `miss_rate` |
 | `D` | `miss · C`: tokens written per step. Writes are new content (tool results, replies), so `D` is the same in a fresh session; the context grows by `D` each step on both sides |
 | `ttl` | 60 min if any call wrote 1-hour cache (`ephemeral_1h_input_tokens > 0`), else 5 min, the documented default ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). Override with `cache_ttl_minutes` |
-| `idle` | minutes from the last transcript entry to now |
+| `idle` | minutes from the last model call of the main conversation to now |
 
 ## Break-even
 
@@ -142,8 +142,25 @@ trim (PostToolUse, Bash, trim_big_output, on by default): stdout + stderr > trim
        lines (trim_signal_lines) with line numbers, similar-line runs collapsed, plus the path
 ```
 
+- The trim ("smart trim"): ANSI codes and `\r` progress lines are removed first. A trimmed Bash result is not nudged afterwards (Claude no longer sees it whole). Measured: [evidence.md](evidence.md#bash-trim). What it saved: `/cache-cliff:gain` (see Ledger and gain below).
 - Claude Code itself saves Bash output past ~30,000 characters and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)). Trimming covers the range between `trim_min_chars` and that limit.
 - The thresholds are in characters. Characters per token depend on the language; see [evidence.md](evidence.md#languages).
+
+## Ledger and gain
+
+With `ledger` on (default), every Bash trim and every text cache-cliff gives the model (hint, nudge, rule, validator messages) adds one row to `<state_dir>/ledger.sqlite`: time, session id, transcript path, kind (`trim` or `added`) and a character count. No command output and no prompt text is stored. Format: [formats.md](formats.md).
+
+`/cache-cliff:gain [days]` (`skills/gain/SKILL.md`, `cache_cliff.py gain`) sums the rows when you run it:
+
+```text
+usd(row) = chars / chars_per_token · (w5 + hit · later_calls) · price_multiplier / 1e6
+net      = Σ usd(trim rows) − Σ usd(added rows)         "cache-cliff paid off by $X" (or "cost $X more")
+```
+
+- `later_calls` are the main-conversation model calls after the row, up to the next compaction, in the row's transcript; the model is the first priced one among them (else `default_model`).
+- A row with no readable transcript is priced with no later calls and counted in the report's `no_transcript` line.
+- With `local_currency` and `local_per_usd` set, the net sum is also shown in that currency.
+- Not counted: model output, what a trimmed result would have cost to read in full if Claude had needed it, and files Claude re-reads from a saved output.
 
 ## Handoff and advice
 

@@ -110,13 +110,13 @@ If you prefer to decide yourself, set `project_handoff` to `advise` instead.
 Most of a long session is tool output that is re-read on every step. With `output_diet` on (default), cache-cliff:
 
 - adds one rule at session start: answers or output longer than `long_output_chars` (default 3,000) go to a file, and the chat gets a short summary and the path; long command output is read with `search_tool` (default: the Grep tool, which runs on ripgrep, or `rg`);
-- after a single tool result longer than `big_tool_output_chars` (default 10,000) gives Claude a one-line nudge, at most once per `diet_remind_chars` (100,000) of tool output.
+- after a single tool result longer than `big_tool_output_chars` (default 10,000) gives Claude a one-line nudge, at most once per `diet_remind_chars` (100,000) of tool output. A Bash result that was trimmed (below) gets no nudge, since Claude no longer sees it whole.
 
 Note: Claude's own words cost about the same in a file as in the chat; the saving comes from shorter replies and from big tool output that never enters the context. cache-cliff shortens only Bash output (see below); other tools' output reaches Claude as is.
 
 ## Keep long results out of the context
 
-- **Save big Bash output to a file** (`trim_big_output`, on by default). A Bash result above `trim_min_chars` (4,000) is saved whole to a file in `output_dir`. Claude sees its first and last `long_output_chars / 2` characters, up to `trim_signal_lines` (40) lines from the middle that look like errors or warnings, with their line numbers, and the file path, and reads more with ripgrep when it needs to. Runs of lines that differ only in numbers are shown once with a count. Commands that read a file on purpose (`cat`, `sed -n`, `head`, …: `trim_skip_commands`) are never cut. Measured on 1,093 sessions: head and tail alone kept 20% of the error-like lines of cut outputs, this keeps 85% ([evidence](docs/evidence.md#bash-trim)). This uses the documented `PostToolUse` `updatedToolOutput` ([hooks reference](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)). The command still runs exactly as Claude wrote it; only what Claude sees is shortened. Only Bash, because its output shape is documented. Above about 30,000 characters Claude Code already saves the whole output to a file and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)); cache-cliff leaves those results alone, so in practice it covers results between `trim_min_chars` and that limit.
+- **Save big Bash output to a file** (`trim_big_output`, on by default). A Bash result above `trim_min_chars` (4,000) is saved whole to a file in `output_dir`. Claude sees its first and last `long_output_chars / 2` characters, up to `trim_signal_lines` (40) lines from the middle that look like errors or warnings, with their line numbers, and the file path, and reads more with ripgrep when it needs to. Runs of lines that differ only in numbers are shown once with a count. Commands that read a file on purpose (`cat`, `sed`, `head`, …: `trim_skip_commands`) are never cut. Measured on 1,093 sessions: head and tail alone kept 20% of the error-like lines of cut outputs, this keeps 85% ([evidence](docs/evidence.md#bash-trim)). This uses the documented `PostToolUse` `updatedToolOutput` ([hooks reference](https://code.claude.com/docs/en/hooks#posttooluse-decision-control)). The command still runs exactly as Claude wrote it; only what Claude sees is shortened. Only Bash, because its output shape is documented. Above about 30,000 characters Claude Code already saves the whole output to a file and shows a 2,000-character preview ([output limits](https://code.claude.com/docs/en/tools-reference#output-limits)); cache-cliff leaves those results alone, so in practice it covers results between `trim_min_chars` and that limit.
 - **Clean worker agent** `cache-cliff:clean-worker`. For a self-contained task with a long result: research, a review, an analysis, a generated document. It starts with no conversation history (subagents run "in its own context window"), writes the full result to a file in `work_dir` and returns only the path and a short summary. Give it the whole task in one message. It sets `omitClaudeMd: true`, so it starts without your CLAUDE.md files, and runs at `worker_effort` (`medium` by default, the Claude Code default of the current models), so it does not inherit a higher session effort; it runs on Haiku to Opus unless you set `worker_model_max: fable`; per the [subagent docs](https://code.claude.com/docs/en/sub-agents#what-loads-at-startup) it still gets its own system prompt plus environment details, the task message, managed policy CLAUDE.md, a git status snapshot when in a repository, your MCP tools and their server instructions (seen live, see [subagents](docs/subagents.md)), and (if it can message) the roster of named agents. It never gets your conversation, output style or the skills you used. Plugin subagents load in Claude Code; claude.ai chat ignores plugin agents and hooks except in the unified Claude experience ([component support](https://claude.com/docs/plugins/platform-support#compare-component-support-by-app)).
 
 ## Where to configure
@@ -142,19 +142,20 @@ On every prompt (`UserPromptSubmit`) the hook reads your session transcript and 
 | `C` | context re-read on each step | last model call: input + cache read + cache write |
 | `S` | context of a fresh session | first model call of this session (or your setting) |
 | `H` | handoff note you carry over | setting, default 4k |
-| `miss` | share re-written per warm step | this session's cache writes ÷ (reads + writes) |
+| `miss` | share of the context re-written per warm step | mean cache writes per warm step ÷ `C`, latest 20 warm steps of this session |
 | `ttl` | cache lifetime | 60 min if 1-hour cache writes are seen, else 5 min; without a transcript (Claude Projects) 60 min, Claude Code's default for the main conversation on a subscription ([prompt caching](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets)) |
 | `N` | steps you still expect | setting, default 10 |
 
 Prices are Anthropic list prices per model: `r` = cache hit ÷ input, `w` = cache write ÷ input.
 
 ```text
-step  = (1 − miss) · r + miss · w
-first = w if idle > ttl, else step
-stay  = C · (first + (N − 1) · step)
-fresh = (S + H) · (w + (N − 1) · step)
+D     = miss · C                 tokens written per step, the same on both sides; the context grows by D per step
+stay  = Σ over N steps of ((C + k·D)·r + D·w)
+fresh = handoff turn here (C·r + H output) + Σ over N steps of ((S + H + k·D)·r + D·w), first step written at w
 hint when fresh < stay · (1 − min_saving_pct / 100)   (min_saving_pct = 20 by default)
 ```
+
+Both sides count the N steps after this turn. The exact formulas, with the cold-cache cases, are in [how it works](docs/how-it-works.md#break-even).
 
 Break-even context with `N = 10`, `H = 4,000` and a measured miss of 2.1% on Opus 5.5 (computed by `costs()`; the 1-hour column uses 1h cache writes). The first number is where a fresh session becomes cheaper at all. The second is where the hint fires with the default `min_saving_pct` of 20:
 
@@ -172,10 +173,10 @@ Almost every number and text is a setting, and every default has one of three so
 | Prices per model | input, 5m write, 1h write, cache hit; Haiku 5.5 has a higher tier above 100,000 prompt tokens, each request priced on its own prompt | `prices`, `default_model` | [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) |
 | Regional multiplier | both sums × multiplier (1.1 for US-only inference) | `price_multiplier` (1.0) | [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) |
 | Cache write price | 5m write = 1.25× input, 1h write = 2× input; default TTL 5 min | `cache_ttl_minutes` (0 = 60 if 1h writes are in the transcript, else 5) | [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
-| Cost per warm step | `step = (1 − miss)·r + miss·w` | `miss_rate` (0 = cache writes ÷ (reads + writes) of this session) | measured; **no hint until `miss_rate_min_calls` calls** (your choice, 10) |
-| First step after idle | `first = w` if idle > TTL, else `step` | — | [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
-| Stay | `C · (first + (N − 1)·step)`, priced at the tier for `C` | `steps_ahead` (N) | `C` measured; N your choice |
-| Move | `(S + H) · (w + (N − 1)·step)`, priced at the tier for `S + H` | `fresh_start_tokens` (0 = first call of this session), `handoff_tokens` | `S` measured; H your choice |
+| Cost per warm step | `(C + k·D)·r + D·w`, `D = miss·C` | `miss_rate` (0 = measured: mean cache writes per warm step ÷ `C` in this session) | measured; **no hint until `miss_rate_min_calls` calls** (your choice, 10) |
+| First step after idle | written at `w` if idle > TTL, on both sides | — | [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
+| Stay | `Σ ((C + k·D)·r + D·w)` over N steps, priced at the tier for `C` | `steps_ahead` (N) | `C` measured; N your choice |
+| Move | handoff turn here + `Σ ((S + H + k·D)·r + D·w)` over N steps, first step written, priced at the tier for `S + H` | `fresh_start_tokens` (0 = first call of this session), `handoff_tokens` | `S` measured; H your choice |
 | Image | `⌈w / 28⌉ × ⌈h / 28⌉` visual tokens after Anthropic's resize to the edge and token limits | `image_patch_px` (28), `image_max_edge` (2576), `image_max_visual_tokens` (4784; standard tier: 1568 / 1568) | [Vision](https://platform.claude.com/docs/en/build-with-claude/vision), [reference resize](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#resize-your-image-before-uploading) |
 | Other attachments (PDF, unreadable image header) | not guessed: counted apart and named in the hint | — | — |
 | Attachment detection | file signature (PNG, JPEG, GIF, WebP, PDF) at the start of a base64 string | — | file formats |
@@ -226,7 +227,7 @@ Change the plugin options in `/plugin` (open **Installed**, select cache-cliff, 
 | `trim_signal_pattern` | errors, failures, tracebacks, warnings… | case-insensitive regex for those lines |
 | `trim_signal_header` | see [formats](docs/formats.md#trim-marker) | the line above them |
 | `trim_collapse_min` | `3` | a run of at least this many lines that differ only in digits shows as one line with `(xN similar lines, last: …)`; `0` = off |
-| `output_dir` | `""` | folder for saved output; empty = `~/.claude/cache-cliff/out` |
+| `output_dir` | `""` | folder for saved output; empty = `<state_dir>/out` (by default `~/.claude/cache-cliff/out`) |
 | `work_dir` | `.claude/cache-cliff/work` | where `cache-cliff:clean-worker` saves results; relative = under the project; empty = don't mention the agent |
 | `compact_window` | `0` | where Claude Code compacts; `0` = read from your Claude Code settings and env, default `auto` = 400,000 on 1M models |
 | `context_windows` | `{}` | add or override window sizes, `{"model-id": tokens}`; built in: 1,000,000 for Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5 |
@@ -280,7 +281,7 @@ Change the plugin options in `/plugin` (open **Installed**, select cache-cliff, 
 | `worker_required` | `["Task", "Result"]` | result sections that may not be `none` |
 | `worker_reply_max_lines`, `worker_reply_max_chars` | `5`, `600` | clean-worker reply: `File: <path>`, then at most this summary |
 | `validate_retries` | `3` | how many times Claude is sent back to fix a file or a reply; then you are told |
-| `stats_parts` | `["context", "compacted", "cache", "turn", "session", "subagents", "next"]` | which parts the stats line shows, in this order |
+| `stats_parts` | `["context", "compacted", "cache", "turn", "session", "subagents", "next", "agents", "files"]` | which parts the stats line shows, in this order |
 | `compacted_label_turns` | `3` | after a compaction, your next this-many messages show `compacted` in the stats line; `0` = never |
 | `stats_separator` | ` · ` | between parts of the stats and status lines |
 | `stats_texts` | see [formats](docs/formats.md#stats-line) | every piece of the stats and status lines; set only the keys you change |
