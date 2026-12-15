@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.10] — 2026-12-15
+
 ### Changed
 - Bash trimming keeps up to 40 error-like lines from the cut middle, with their line numbers (`trim_signal_lines`, `trim_signal_pattern`), and collapses runs of lines that differ only in digits (`trim_collapse_min`). Offline replay on 1,093 sessions: head + tail alone kept 20% of error-like lines of cut outputs, the new trim 85%.
 - Trimming starts above `trim_min_chars` (4,000) instead of `big_tool_output_chars` (10,000); the nudge threshold is unchanged. Commands whose last part reads a file on purpose (`trim_skip_commands`: cat, sed, head, tail, …) are never trimmed.
@@ -191,7 +193,8 @@ Every number in the plugin is now documented by Anthropic, measured from your se
 - `surface`, `show_to: auto` and `chars_per_token` settings.
 - Plugin icon, marketplace manifest and one-command install.
 
-[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/igor-markin/cache-cliff/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/igor-markin/cache-cliff/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/igor-markin/cache-cliff/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/igor-markin/cache-cliff/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/igor-markin/cache-cliff/compare/v0.2.6...v0.2.7
